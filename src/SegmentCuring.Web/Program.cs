@@ -6,8 +6,11 @@ using HydraulicMonitor.Infrastructure.Database;
 using HydraulicMonitor.Infrastructure.Repositories;
 using HydraulicMonitor.Web.Components;
 using HydraulicMonitor.Web.Services;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.HttpOverrides;
 using Serilog;
+using System.Security.Claims;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -64,6 +67,21 @@ builder.Services.AddHostedService<CuringHostedService>();
 
 builder.Services.AddScoped<WebSession>();
 
+// Cookie 认证：登录态由服务端 Cookie 承载，页面刷新时首个请求即完成身份识别，
+// 无需等待前端存储恢复，渲染结果从第一帧就是已登录状态（无闪烁）。
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+    .AddCookie(options =>
+    {
+        options.Cookie.Name = "curing.auth";
+        options.Cookie.HttpOnly = true;
+        options.Cookie.SameSite = SameSiteMode.Lax;
+        options.ExpireTimeSpan = TimeSpan.FromHours(12);
+        options.SlidingExpiration = true;
+        options.LoginPath = "/login";
+    });
+builder.Services.AddAuthorization();
+builder.Services.AddCascadingAuthenticationState();
+
 var app = builder.Build();
 
 // 初始化用户库 + 种子管理员
@@ -101,6 +119,63 @@ if (!app.Environment.IsDevelopment())
 }
 
 app.UseForwardedHeaders();
+app.UseAuthentication();
+app.UseAuthorization();
+
+// 登录：浏览器原生表单 POST，校验通过后写入认证 Cookie 并跳回首页。
+app.MapPost("/auth/login", async (HttpContext ctx, AuthService auth) =>
+{
+    var form = await ctx.Request.ReadFormAsync();
+    var userName = (form["userName"].ToString() ?? string.Empty).Trim();
+    var password = form["password"].ToString() ?? string.Empty;
+
+    if (userName.Length == 0 || password.Length == 0)
+    {
+        return Results.Redirect("/login?error=" + Uri.EscapeDataString("请输入用户名和密码。"));
+    }
+
+    var result = await auth.LoginAsync(userName, password);
+    if (!result.Succeeded)
+    {
+        var message = result.Outcome switch
+        {
+            AuthOutcome.LockedOut => LockedMessage(result.LockedUntil),
+            AuthOutcome.Disabled => "账号已禁用，请联系管理员。",
+            _ => result.FailedCount > 0
+                ? $"用户名或密码错误（第 {result.FailedCount} 次，连续 {AuthService.MaxFailedAttempts} 次将锁定 5 分钟）。"
+                : "用户名或密码错误。",
+        };
+        return Results.Redirect("/login?error=" + Uri.EscapeDataString(message));
+    }
+
+    var session = result.Session!;
+    var claims = new[]
+    {
+        new Claim(ClaimTypes.Name, session.UserName),
+        new Claim("display_name", session.DisplayName),
+        new Claim(ClaimTypes.Role, session.Role.ToString()),
+        new Claim("login_at", session.LoginAtUtc.ToString("O")),
+    };
+    var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
+    await ctx.SignInAsync(
+        CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity));
+    return Results.Redirect("/");
+});
+
+// 注销：清除认证 Cookie 后回到登录页。
+app.MapPost("/auth/logout", async (HttpContext ctx) =>
+{
+    await ctx.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+    return Results.Redirect("/login");
+});
+
+static string LockedMessage(DateTimeOffset? lockedUntil)
+{
+    if (lockedUntil is not { } until) return "账号已锁定，请稍后再试。";
+    var minutes = (int)Math.Ceiling((until - DateTimeOffset.UtcNow).TotalMinutes);
+    if (minutes < 1) minutes = 1;
+    return $"账号已锁定，请 {minutes} 分钟后再试。";
+}
 
 // UptimeRobot 默认用 HEAD 探测站点存活；ASP.NET Core minimal API 只响应 GET，
 // 对 HEAD 返回 405 导致监控误报 DOWN。这里对所有 HEAD 短路返回 200（无 body），

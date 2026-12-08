@@ -2,7 +2,6 @@
 @implements IDisposable
 @inject WebSession Session
 @inject NavigationManager Nav
-@inject Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage.ProtectedLocalStorage Storage
 
 <header class="topbar">
     <span class="brand">管片养护监控</span>
@@ -24,19 +23,14 @@
             }
         </nav>
         <span class="user-info">@Session.Current!.DisplayName（@RoleText(Session.Current.Role)）</span>
-        <button class="btn btn-sm btn-outline-light" @onclick="Logout">注销</button>
+        <form method="post" action="/auth/logout" class="d-inline">
+            <button type="submit" class="btn btn-sm btn-outline-light">注销</button>
+        </form>
     }
 </header>
 
 <main class="content">
-    @if (!_restoreAttempted && !Session.IsAuthenticated)
-    {
-        <div class="text-muted p-3">正在恢复登录状态…</div>
-    }
-    else
-    {
-        @Body
-    }
+    @Body
 </main>
 
 <div id="blazor-error-ui" data-nosnippet>
@@ -45,49 +39,31 @@
 </div>
 
 @code {
-    private const string SessionKey = "curing.session";
-    private bool _restoreAttempted;
+    private bool _sessionReady;
 
-    protected override void OnInitialized()
+    [CascadingParameter]
+    private Task<Microsoft.AspNetCore.Components.Authorization.AuthenticationState>? AuthState { get; set; }
+
+    protected override async Task OnInitializedAsync()
     {
         Session.Changed += OnSessionChanged;
-    }
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (!firstRender) return;
-
-        // 刷新页面后 Circuit 重建，从浏览器本地存储恢复加密的会话票据。
-        if (!Session.IsAuthenticated)
+        // Cookie 认证结果已随首个 HTTP 请求到达服务端，这里同步取得当前用户，
+        // 首帧渲染前完成会话装配，用户看不到任何加载或跳转中间态。
+        if (!Session.IsAuthenticated && AuthState is not null)
         {
-            try
-            {
-                var stored = await Storage.GetAsync<UserSession>(SessionKey);
-                if (stored.Success && stored.Value is { } restored &&
-                    DateTimeOffset.UtcNow - restored.LoginAtUtc <= WebSession.MaxSessionAge)
-                {
-                    Session.SignIn(restored);
-                }
-                else if (stored.Success)
-                {
-                    await Storage.DeleteAsync(SessionKey);
-                }
-            }
-            catch
-            {
-                // 浏览器存储不可用时按未登录处理
-            }
+            var state = await AuthState;
+            Session.SetFromPrincipal(state.User);
         }
 
-        _restoreAttempted = true;
+        _sessionReady = true;
         RedirectIfAnonymous();
-        StateHasChanged();
     }
 
     protected override void OnParametersSet()
     {
-        // 首次渲染完成前不跳转，避免恢复会话前被误判为匿名。
-        if (_restoreAttempted) RedirectIfAnonymous();
+        // 首次初始化完成前不跳转，避免误判匿名。
+        if (_sessionReady) RedirectIfAnonymous();
     }
 
     private void RedirectIfAnonymous()
@@ -106,20 +82,6 @@
     }
 
     private void OnSessionChanged() => _ = InvokeAsync(StateHasChanged);
-
-    private async Task Logout()
-    {
-        try
-        {
-            await Storage.DeleteAsync(SessionKey);
-        }
-        catch
-        {
-            // 忽略浏览器存储删除失败
-        }
-        Session.SignOut();
-        Nav.NavigateTo("/login");
-    }
 
     private static string RoleText(UserRole role) => role switch
     {

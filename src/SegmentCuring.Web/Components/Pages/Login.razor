@@ -1,8 +1,4 @@
 @page "/login"
-@inject AuthService Auth
-@inject WebSession Session
-@inject NavigationManager Nav
-@inject Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage.ProtectedLocalStorage Storage
 
 <PageTitle>登录 - 管片养护监控系统</PageTitle>
 
@@ -20,97 +16,33 @@
         <h3>管片养护监控系统</h3>
         <p class="text-muted">v1.0 · 管片养护车间数据看板 · 智慧养护</p>
 
-        <div class="mb-3">
-            <label class="form-label">用户名</label>
-            <input class="form-control" @bind="_userName" @bind:event="oninput" autocomplete="username" />
-        </div>
-        <div class="mb-3">
-            <label class="form-label">密码</label>
-            <input class="form-control" type="password" @bind="_password" @bind:event="oninput"
-                   autocomplete="current-password" @onkeydown="OnKeyDown" />
-        </div>
+        <form method="post" action="/auth/login">
+            <div class="mb-3">
+                <label class="form-label">用户名</label>
+                <input class="form-control" name="userName" autocomplete="username" required />
+            </div>
+            <div class="mb-3">
+                <label class="form-label">密码</label>
+                <input class="form-control" type="password" name="password"
+                       autocomplete="current-password" required />
+            </div>
 
-        @if (!string.IsNullOrEmpty(_error))
-        {
-            <div class="alert alert-danger py-2">@_error</div>
-        }
+            @if (!string.IsNullOrEmpty(_error))
+            {
+                <div class="alert alert-danger py-2">@_error</div>
+            }
 
-        <button class="btn btn-primary w-100" @onclick="DoLogin" disabled="@_busy">
-            @(_busy ? "登录中…" : "登 录")
-        </button>
+            <button type="submit" class="btn btn-primary w-100">登 录</button>
+        </form>
     </div>
 </div>
 
 @code {
-    private string _userName = "";
-    private string _password = "";
+    /// <summary>登录失败信息由 /auth/login 端点通过查询串回传。</summary>
+    [Microsoft.AspNetCore.Components.SupplyParameterFromQuery(Name = "error")]
+    public string? ErrorMessage { get; set; }
+
     private string? _error;
-    private bool _busy;
 
-    protected override void OnInitialized()
-    {
-        if (Session.IsAuthenticated) Nav.NavigateTo("/");
-    }
-
-    private static string LockedMessage(DateTimeOffset? lockedUntil)
-    {
-        if (lockedUntil is not { } until) return "账号已锁定，请稍后再试。";
-        var minutes = (int)Math.Ceiling((until - DateTimeOffset.Now).TotalMinutes);
-        if (minutes < 1) minutes = 1;
-        return $"账号已锁定，请 {minutes} 分钟后再试。";
-    }
-
-    private async Task OnKeyDown(KeyboardEventArgs e)
-    {
-        if (e.Key == "Enter") await DoLogin();
-    }
-
-    private async Task DoLogin()
-    {
-        if (_busy) return;
-        if (string.IsNullOrWhiteSpace(_userName) || string.IsNullOrEmpty(_password))
-        {
-            _error = "请输入用户名和密码。";
-            return;
-        }
-
-        _busy = true;
-        _error = null;
-        try
-        {
-            var result = await Auth.LoginAsync(_userName.Trim(), _password);
-            if (result.Succeeded)
-            {
-                Session.SignIn(result.Session!);
-                // 持久化加密会话票据：刷新页面或重开浏览器后仍保持登录。
-                try
-                {
-                    await Storage.SetAsync("curing.session", result.Session!);
-                }
-                catch
-                {
-                    // 浏览器存储不可用时仅本次 Circuit 有效
-                }
-                Nav.NavigateTo("/");
-                return;
-            }
-
-            _error = result.Outcome switch
-            {
-                AuthOutcome.LockedOut => LockedMessage(result.LockedUntil),
-                AuthOutcome.Disabled => "账号已禁用，请联系管理员。",
-                _ => result.FailedCount > 0
-                    ? $"用户名或密码错误（第 {result.FailedCount} 次，连续 {AuthService.MaxFailedAttempts} 次将锁定 5 分钟）。"
-                    : "用户名或密码错误。",
-            };
-        }
-        catch (Exception ex)
-        {
-            _error = $"登录失败：{ex.Message}";
-        }
-        finally
-        {
-            _busy = false;
-        }
-    }
+    protected override void OnParametersSet() => _error = ErrorMessage;
 }
