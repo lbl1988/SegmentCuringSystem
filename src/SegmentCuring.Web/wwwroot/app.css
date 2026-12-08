@@ -198,12 +198,9 @@ body { background: #0b1220; color: #cfd8e3; margin: 0; }
     letter-spacing: 0.5px;
 }
 
-/* 中屏以下自适应：6 → 3 列 */
-@media (max-width: 1400px) {
+/* 响应式（kpi-grid 断点与 board-grid 对齐：保证有空间时永远横排 6 列） */
+@media (max-width: 720px) {
     .kpi-grid { grid-template-columns: repeat(3, 1fr); }
-}
-@media (max-width: 800px) {
-    .kpi-grid { grid-template-columns: repeat(2, 1fr); }
 }
 .text-danger { color: #ef4444 !important; }
 .text-success { color: #22c55e !important; }
