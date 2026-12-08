@@ -128,6 +128,8 @@ public sealed class CuringMonitorService
 
                     for (var k = 1; k <= 6; k++)
                     {
+                        // 累计时长 = 实际出窑时间 - 实际入窑时间
+                        var actualMinutes = (int)Math.Round((now - bt.InAt).TotalMinutes);
                         newSegments.Add(new SegmentRow(
                             SegmentNo: $"{bt.BatchNo}-{k:00}",
                             BatchNo: bt.BatchNo,
@@ -136,7 +138,7 @@ public sealed class CuringMonitorService
                             InAt: bt.InAt,
                             OutAt: now,
                             PeakTemp: Math.Round(bt.Peak, 1),
-                            TotalMinutes: state.Recipe.TotalMinutes,
+                            TotalMinutes: actualMinutes,
                             Status: "合格",
                             StrengthEstimate: strength));
                     }
