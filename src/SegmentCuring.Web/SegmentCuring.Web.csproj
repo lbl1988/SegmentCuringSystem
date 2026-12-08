@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <ItemGroup>
+    <PackageReference Include="Serilog.Sinks.Console" />
+    <PackageReference Include="Serilog.Sinks.File" />
+    <PackageReference Include="ClosedXML" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\HydraulicMonitor.Application\HydraulicMonitor.Application.csproj" />
+    <ProjectReference Include="..\HydraulicMonitor.Infrastructure\HydraulicMonitor.Infrastructure.csproj" />
+    <ProjectReference Include="..\HydraulicMonitor.Contracts\HydraulicMonitor.Contracts.csproj" />
+    <ProjectReference Include="..\HydraulicMonitor.Curing\HydraulicMonitor.Curing.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>HydraulicMonitor.Web</RootNamespace>
+  </PropertyGroup>
+
+</Project>

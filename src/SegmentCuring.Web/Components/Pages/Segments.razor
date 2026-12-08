@@ -1,0 +1,105 @@
+@page "/segments"
+@inject CuringStore Store
+
+<PageTitle>管片追溯 - 管片养护车间</PageTitle>
+
+<h4>管片追溯（一片一码）</h4>
+<p class="text-muted small">每片管片在出窑后生成档案：所属批次、养护窑、入/出窑时间、峰值温度、累计时长。</p>
+
+<div class="panel">
+    <div class="d-flex gap-2 mb-3">
+        <input class="form-control" style="max-width:340px" placeholder="输入管片编号精确查询，如 01-B0001-01"
+               @bind="_keyword" @bind:event="oninput" />
+        <button class="btn btn-primary" @onclick="Search">查询</button>
+        <button class="btn btn-outline-secondary" @onclick="LoadAll">刷新列表</button>
+    </div>
+
+    @if (!string.IsNullOrEmpty(_message))
+    {
+        <div class="small text-danger mb-2">@_message</div>
+    }
+
+    @if (_detail is not null)
+    {
+        <div class="panel-title">档案详情：@_detail.SegmentNo</div>
+        <div class="card-row">
+            <div class="metric-card"><div class="metric-title">批次号</div><div class="fw-bold">@_detail.BatchNo</div></div>
+            <div class="metric-card"><div class="metric-title">养护窑</div><div class="fw-bold">@_detail.ChamberNo</div></div>
+            <div class="metric-card"><div class="metric-title">规格</div><div class="fw-bold">@_detail.Spec</div></div>
+            <div class="metric-card"><div class="metric-title">状态</div><div class="fw-bold text-success">@_detail.Status</div></div>
+        </div>
+        <div class="card-row">
+            <div class="metric-card"><div class="metric-title">入窑时间</div><div>@_detail.InAt.ToLocalTime().ToString("MM-dd HH:mm:ss")</div></div>
+            <div class="metric-card"><div class="metric-title">出窑时间</div><div>@(_detail.OutAt?.ToLocalTime().ToString("MM-dd HH:mm:ss") ?? "-")</div></div>
+            <div class="metric-card"><div class="metric-title">峰值温度</div><div>@(_detail.PeakTemp?.ToString("F1") ?? "-") ℃</div></div>
+            <div class="metric-card"><div class="metric-title">累计时长</div><div>@(_detail.TotalMinutes?.ToString() ?? "-") min</div></div>
+            <div class="metric-card"><div class="metric-title">推定强度</div><div>@(_detail.StrengthEstimate?.ToString("F1") ?? "-") MPa</div></div>
+        </div>
+    }
+
+    <div class="panel-title mt-3">管片列表（最近 @_segments.Count 片）</div>
+    <div class="table-scroll">
+        <table class="table table-sm table-hover">
+            <thead>
+                <tr><th>管片编号</th><th>批次</th><th>窑</th><th>规格</th><th>出窑时间</th><th>峰值温度</th><th>时长</th><th>推定强度</th><th>状态</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var s in _segments)
+                {
+                    <tr style="cursor:pointer" @onclick="() => Select(s)">
+                        <td>@s.SegmentNo</td>
+                        <td>@s.BatchNo</td>
+                        <td>@s.ChamberNo</td>
+                        <td>@s.Spec</td>
+                        <td>@(s.OutAt?.ToLocalTime().ToString("MM-dd HH:mm") ?? "-")</td>
+                        <td>@(s.PeakTemp?.ToString("F1") ?? "-")</td>
+                        <td>@(s.TotalMinutes?.ToString() ?? "-")</td>
+                        <td>@(s.StrengthEstimate?.ToString("F1") ?? "-") MPa</td>
+                        <td>@s.Status</td>
+                    </tr>
+                }
+                @if (_segments.Count == 0)
+                {
+                    <tr><td colspan="9" class="text-center text-muted">暂无管片档案，等待第一轮养护完成后自动生成。</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@code {
+    private string _keyword = "";
+    private string? _message;
+    private IReadOnlyList<SegmentRow> _segments = Array.Empty<SegmentRow>();
+    private SegmentRow? _detail;
+
+    protected override Task OnInitializedAsync() => LoadAll();
+
+    private async Task LoadAll()
+    {
+        _message = null;
+        _segments = await Store.QuerySegmentsAsync(200);
+    }
+
+    private async Task Search()
+    {
+        if (string.IsNullOrWhiteSpace(_keyword))
+        {
+            _message = "请输入管片编号。";
+            return;
+        }
+
+        var row = await Store.GetSegmentAsync(_keyword.Trim());
+        if (row is null)
+        {
+            _message = $"未找到管片：{_keyword}";
+            return;
+        }
+
+        _message = null;
+        _detail = row;
+        _segments = new[] { row };
+    }
+
+    private void Select(SegmentRow row) => _detail = row;
+}

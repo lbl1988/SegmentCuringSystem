@@ -1,0 +1,169 @@
+@page "/curing-recipes"
+@using System.Text.Json
+@inject ICuringDriver Driver
+@inject CuringStore Store
+@inject WebSession Session
+
+<PageTitle>养护配方 - 管片养护车间</PageTitle>
+
+<h4>养护配方管理</h4>
+<p class="text-muted small">
+    仅工程师及以上可编辑。保存后立即下发生效（模拟驱动写内存，S7 驱动写 PLC DB），并持久化到 curing.db，重启后自动恢复。
+</p>
+
+@if (!CanEdit)
+{
+    <div class="alert alert-warning py-2 small">当前角色无修改权限，仅可查看。</div>
+}
+@if (!string.IsNullOrEmpty(_message))
+{
+    <div class="alert @(_isError ? "alert-danger" : "alert-success") py-2 small">@_message</div>
+}
+
+<div class="panel" style="max-width:1100px">
+    <div class="d-flex gap-3 align-items-end mb-3">
+        <div>
+            <label class="form-label small mb-1">配方</label>
+            <select class="form-select" @bind="_selectedNo" @bind:after="LoadRecipe">
+                @foreach (var r in _recipeNos)
+                {
+                    <option value="@r">@r</option>
+                }
+            </select>
+        </div>
+        <div>
+            <label class="form-label small mb-1">配方名称</label>
+            <input class="form-control" @bind="_name" disabled="@(!CanEdit)" />
+        </div>
+        <div>
+            <label class="form-label small mb-1">适用规格</label>
+            <input class="form-control" @bind="_spec" disabled="@(!CanEdit)" />
+        </div>
+        <div class="ms-auto small text-muted">总时长：@(_edits.Sum(e => e.DurationMin)) min</div>
+    </div>
+
+    <table class="table table-sm align-middle">
+        <thead>
+            <tr>
+                <th>阶段</th>
+                <th>目标温度 ℃</th>
+                <th>目标湿度 %RH</th>
+                <th>时长 min</th>
+                <th>升温上限 ℃/h</th>
+                <th>降温上限 ℃/h</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var e in _edits)
+            {
+                <tr>
+                    <td class="fw-bold">@e.StageName</td>
+                    <td><input type="number" step="0.5" class="form-control form-control-sm" @bind="e.TargetTempC" disabled="@(!CanEdit)" /></td>
+                    <td><input type="number" step="1" class="form-control form-control-sm" @bind="e.TargetHumPct" disabled="@(!CanEdit)" /></td>
+                    <td><input type="number" step="10" class="form-control form-control-sm" @bind="e.DurationMin" disabled="@(!CanEdit)" /></td>
+                    <td><input type="number" step="1" class="form-control form-control-sm" @bind="e.MaxRateUp" disabled="@(!CanEdit)" /></td>
+                    <td><input type="number" step="1" class="form-control form-control-sm" @bind="e.MaxRateDown" disabled="@(!CanEdit)" /></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    @if (CanEdit)
+    {
+        <button class="btn btn-primary" @onclick="Save" disabled="@_saving">
+            @(_saving ? "下发中…" : "保存并下发")
+        </button>
+    }
+</div>
+
+@code {
+    private readonly List<string> _recipeNos = new();
+    private string _selectedNo = "";
+    private string _name = "";
+    private string _spec = "";
+    private readonly List<StageEdit> _edits = new();
+    private string? _message;
+    private bool _isError;
+    private bool _saving;
+
+    private bool CanEdit => Session.Current?.Role is UserRole.Engineer or UserRole.Admin;
+
+    protected override void OnInitialized()
+    {
+        foreach (var r in Driver.Recipes)
+        {
+            if (!_recipeNos.Contains(r.RecipeNo)) _recipeNos.Add(r.RecipeNo);
+        }
+        _selectedNo = _recipeNos.FirstOrDefault() ?? "";
+        LoadRecipe();
+    }
+
+    private void LoadRecipe()
+    {
+        var recipe = Driver.Recipes.FirstOrDefault(r => r.RecipeNo == _selectedNo);
+        _edits.Clear();
+        if (recipe is null) return;
+
+        _name = recipe.Name;
+        _spec = recipe.Spec;
+        foreach (var s in recipe.Stages)
+        {
+            _edits.Add(new StageEdit
+            {
+                Stage = s.Stage,
+                StageName = CuringMonitorService.StageName(s.Stage),
+                TargetTempC = s.TargetTempC,
+                TargetHumPct = s.TargetHumPct,
+                DurationMin = s.DurationMin,
+                MaxRateUp = s.MaxRateUpCPerHour,
+                MaxRateDown = s.MaxRateDownCPerHour,
+            });
+        }
+    }
+
+    private async Task Save()
+    {
+        if (!CanEdit || _saving) return;
+        _saving = true;
+        _message = null;
+        try
+        {
+            var stages = _edits.Select(e => new CuringStageSpec(
+                e.Stage, e.TargetTempC, e.TargetHumPct, e.DurationMin, e.MaxRateUp, e.MaxRateDown)).ToList();
+
+            if (stages.Any(s => s.DurationMin <= 0))
+            {
+                _message = "各阶段时长必须大于 0。";
+                _isError = true;
+                return;
+            }
+
+            var recipe = new CuringRecipe(_selectedNo, _name, _spec, stages);
+            await Driver.UpdateRecipeAsync(_selectedNo, recipe);
+            await Store.SaveRecipeAsync(_selectedNo, JsonSerializer.Serialize(recipe));
+
+            _message = $"配方 {_selectedNo} 已保存并下发，总时长 {stages.Sum(s => s.DurationMin)} min。";
+            _isError = false;
+        }
+        catch (Exception ex)
+        {
+            _message = $"保存失败：{ex.Message}";
+            _isError = true;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private sealed class StageEdit
+    {
+        public CuringStage Stage { get; set; }
+        public string StageName { get; set; } = "";
+        public double TargetTempC { get; set; }
+        public double TargetHumPct { get; set; }
+        public int DurationMin { get; set; }
+        public double MaxRateUp { get; set; }
+        public double MaxRateDown { get; set; }
+    }
+}

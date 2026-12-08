@@ -1,0 +1,133 @@
+@page "/chambers/{No}"
+@implements IDisposable
+@inject CuringMonitorService Curing
+
+<PageTitle>养护窑 @No - 管片养护车间</PageTitle>
+
+@if (_chamber is null)
+{
+    <h4>养护窑 @No</h4>
+    <p class="text-muted">未找到该养护窑。</p>
+}
+else
+{
+    <div class="d-flex align-items-center gap-3 mb-2">
+        <h4 class="mb-0">养护窑 @_chamber.ChamberNo</h4>
+        <span class="stage-badge stage-@((int)_chamber.Snapshot.Stage)">@CuringMonitorService.StageName(_chamber.Snapshot.Stage)</span>
+        <span class="text-muted small">@_chamber.Name · @_chamber.Recipe.Name（@_chamber.Recipe.RecipeNo）</span>
+        <a class="btn btn-sm btn-outline-secondary ms-auto" href="chambers">← 返回窑区</a>
+    </div>
+
+    <div class="card-row">
+        <div class="metric-card">
+            <div class="metric-title">窑内温度</div>
+            <div class="metric-value text-pressure">@_chamber.Snapshot.TempC.ToString("F1") <small>℃</small></div>
+            <div class="small text-muted">速率 @_chamber.Snapshot.TempRateCPerHour.ToString("F1") ℃/h</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-title">相对湿度</div>
+            <div class="metric-value text-temp">@_chamber.Snapshot.HumPct.ToString("F0") <small>%RH</small></div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-title">剩余时间</div>
+            <div class="metric-value">@_chamber.RemainingMin <small>min</small></div>
+            <div class="small text-muted">当前批次 @_chamber.BatchNo</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-title">阀门/设备</div>
+            <div class="status-line"><span class="dot @(_chamber.Snapshot.DoorClosed ? "dot-green" : "dot-red")"></span>窑门@(_chamber.Snapshot.DoorClosed ? "已关" : "开启")</div>
+            <div class="status-line"><span class="dot @(_chamber.Snapshot.SteamValveOpen ? "dot-green" : "dot-gray")"></span>蒸汽阀@(_chamber.Snapshot.SteamValveOpen ? "开启" : "关闭")</div>
+            <div class="status-line"><span class="dot @(_chamber.Snapshot.FanRunning ? "dot-green" : "dot-gray")"></span>风机@(_chamber.Snapshot.FanRunning ? "运行" : "停止")</div>
+        </div>
+    </div>
+
+    <div class="panel">
+        <div class="panel-title">实时温湿度曲线（最近 @_chamber.Points.Count 点）</div>
+        <SvgCuringChart Points="_chamber.Points" />
+    </div>
+
+    <div class="panel">
+        <div class="panel-title">四阶段进度</div>
+        @foreach (var p in _chamber.Progress)
+        {
+            <div class="stage-row">
+                <span class="stage-name @(p.Current ? "text-primary fw-bold" : p.Done ? "text-success" : "text-muted")">@p.StageName</span>
+                <div class="level-bar flex-grow-1 mx-2">
+                    <div class="level-fill @(p.Done ? "" : p.Current ? "fill-blue" : "fill-gray")"
+                         style="width:@StagePct(p)%"></div>
+                </div>
+                <span class="small text-muted" style="width:130px;text-align:right">@p.ElapsedMin / @p.PlannedMin min</span>
+            </div>
+        }
+    </div>
+
+    @if (_chamber.ActiveAlarms.Count > 0)
+    {
+        <div class="panel">
+            <div class="panel-title text-danger">本窑活动报警</div>
+            <table class="table table-sm">
+                <thead><tr><th>代码</th><th>级别</th><th>消息</th><th>触发值</th><th>阈值</th><th>发生时间</th></tr></thead>
+                <tbody>
+                    @foreach (var a in _chamber.ActiveAlarms)
+                    {
+                        <tr class="@(a.Level == 1 ? "row-level1" : "row-level2")">
+                            <td>@a.AlarmCode</td>
+                            <td>@(a.Level == 1 ? "一级" : "二级")</td>
+                            <td>@a.Message</td>
+                            <td>@(a.TriggerValue?.ToString("F1") ?? "-")</td>
+                            <td>@(a.Threshold?.ToString("F1") ?? "-")</td>
+                            <td>@a.RaisedAt.ToLocalTime().ToString("MM-dd HH:mm:ss")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+@code {
+    [Parameter] public string No { get; set; } = "";
+
+    private CuringChamberState? _chamber;
+    private PeriodicTimer? _timer;
+    private CancellationTokenSource? _cts;
+
+    protected override void OnInitialized()
+    {
+        Refresh();
+        _cts = new CancellationTokenSource();
+        _timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
+        _ = Loop(_cts.Token);
+    }
+
+    protected override void OnParametersSet() => Refresh();
+
+    private void Refresh() =>
+        _chamber = Curing.Chambers.FirstOrDefault(c => c.ChamberNo == No);
+
+    private async Task Loop(CancellationToken ct)
+    {
+        try
+        {
+            while (await _timer!.WaitForNextTickAsync(ct))
+            {
+                Refresh();
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private static int StagePct(CuringStageProgress p)
+    {
+        if (p.PlannedMin <= 0) return 100;
+        return Math.Clamp(p.ElapsedMin * 100 / p.PlannedMin, 0, 100);
+    }
+
+    public void Dispose()
+    {
+        _cts?.Cancel();
+        _cts?.Dispose();
+        _timer?.Dispose();
+    }
+}

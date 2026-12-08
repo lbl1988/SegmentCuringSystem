@@ -1,0 +1,46 @@
+<Project>
+
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+
+  <!-- PLC 通信 -->
+  <ItemGroup>
+    <PackageVersion Include="S7netplus" Version="0.20.0" />
+  </ItemGroup>
+
+  <!-- 数据存储与导出 -->
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.Data.Sqlite" Version="8.0.34" />
+    <PackageVersion Include="Dapper" Version="2.1.100" />
+    <PackageVersion Include="ClosedXML" Version="0.105.1" />
+  </ItemGroup>
+
+  <!-- 宿主与 MVVM -->
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="8.0.1" />
+    <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+  </ItemGroup>
+
+  <!-- 图表 -->
+  <ItemGroup>
+    <PackageVersion Include="LiveChartsCore.SkiaSharpView.WPF" Version="2.2.0" />
+  </ItemGroup>
+
+  <!-- 日志 -->
+  <ItemGroup>
+    <PackageVersion Include="Serilog" Version="4.4.2" />
+    <PackageVersion Include="Serilog.Extensions.Hosting" Version="8.0.0" />
+    <PackageVersion Include="Serilog.Sinks.File" Version="8.0.0" />
+    <PackageVersion Include="Serilog.Sinks.Console" Version="4.1.0" />
+  </ItemGroup>
+
+  <!-- 测试 -->
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.8.0" />
+    <PackageVersion Include="xunit" Version="2.5.3" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="2.5.3" />
+    <PackageVersion Include="coverlet.collector" Version="6.0.0" />
+  </ItemGroup>
+
+</Project>

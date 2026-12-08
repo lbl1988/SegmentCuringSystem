@@ -1,0 +1,84 @@
+@page "/curing-quality"
+@inject CuringStore Store
+@inject WebSession Session
+
+<PageTitle>质检复核 - 管片养护车间</PageTitle>
+
+<h4>AI 质检与人工复核</h4>
+<p class="text-muted small">
+    出窑后自动生成视觉检测记录（约 1/9 抽中"疑似缺陷"）。真实 AI 模型可通过
+    <code>POST /api/curing/quality</code> 上报结果，由质检员在此复核放行或退回返工。
+</p>
+
+@if (!string.IsNullOrEmpty(_message))
+{
+    <div class="alert alert-success py-2 small">@_message</div>
+}
+
+<div class="card-row mb-3">
+    <div class="metric-card"><div class="metric-title">检测总数</div><div class="metric-value">@_all.Count</div></div>
+    <div class="metric-card"><div class="metric-title">疑似缺陷</div><div class="metric-value text-danger">@_all.Count(q => q.Result != "合格")</div></div>
+    <div class="metric-card"><div class="metric-title">待复核</div><div class="metric-value">@_all.Count(q => q.Result != "合格" && q.ReviewedAt is null)</div></div>
+    <div class="metric-card"><div class="metric-title">已放行</div><div class="metric-value text-success">@_all.Count(q => q.ReviewResult == "放行")</div></div>
+</div>
+
+<div class="panel">
+    <div class="d-flex align-items-center mb-2">
+        <div class="panel-title mb-0">检测记录（最近 @_all.Count 条）</div>
+        <button class="btn btn-sm btn-outline-secondary ms-auto" @onclick="Load">刷新</button>
+    </div>
+    <div class="table-scroll">
+        <table class="table table-sm">
+            <thead>
+                <tr><th>管片编号</th><th>检测时间</th><th>AI 结果</th><th>缺陷类型</th><th>置信度</th><th>复核人</th><th>复核结论</th><th>操作</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var q in _all)
+                {
+                    <tr class="@(q.Result != "合格" ? "row-level2" : "")">
+                        <td>@q.SegmentNo</td>
+                        <td>@q.CheckedAt.ToLocalTime().ToString("MM-dd HH:mm:ss")</td>
+                        <td class="@(q.Result != "合格" ? "text-danger fw-bold" : "text-success")">@q.Result</td>
+                        <td>@(q.DefectType ?? "-")</td>
+                        <td>@(q.Confidence?.ToString("P0") ?? "-")</td>
+                        <td>@(q.ReviewedBy ?? "-")</td>
+                        <td>@(q.ReviewResult ?? "待复核")</td>
+                        <td>
+                            @if (q.ReviewedAt is null && CanReview)
+                            {
+                                <button class="btn btn-sm btn-outline-success me-1" @onclick="() => Review(q.Id, true)">放行</button>
+                                <button class="btn btn-sm btn-outline-danger" @onclick="() => Review(q.Id, false)">退回</button>
+                            }
+                        </td>
+                    </tr>
+                }
+                @if (_all.Count == 0)
+                {
+                    <tr><td colspan="8" class="text-center text-muted">暂无检测记录，等待下一轮出窑。</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@code {
+    private IReadOnlyList<QualityInspectionRow> _all = Array.Empty<QualityInspectionRow>();
+    private string? _message;
+
+    private bool CanReview => Session.Current?.Role is UserRole.Engineer or UserRole.Admin or UserRole.Operator;
+
+    protected override Task OnInitializedAsync() => Load();
+
+    private async Task Load()
+    {
+        _all = await Store.QueryQualityAsync(300);
+    }
+
+    private async Task Review(long id, bool pass)
+    {
+        var user = Session.Current?.UserName ?? "unknown";
+        await Store.ReviewQualityAsync(id, user, DateTimeOffset.UtcNow, pass ? "放行" : "退回返工");
+        _message = $"检测 #{id} 已由 {user} 判定为{(pass ? "放行" : "退回返工")}。";
+        await Load();
+    }
+}

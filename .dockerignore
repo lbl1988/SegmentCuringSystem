@@ -1,0 +1,12 @@
+**/bin
+**/obj
+**/.vs
+**/*.user
+.git
+.gitignore
+Data
+Logs
+docs
+plc
+*.md
+.vscode

@@ -1,0 +1,197 @@
+@page "/"
+@page "/board"
+@implements IDisposable
+@inject CuringMonitorService Curing
+@inject CuringStore Store
+@inject WebSession Session
+
+<PageTitle>养护指挥大屏 - 管片养护车间</PageTitle>
+
+<div class="board-grid board-dark">
+    <div class="board-cell">
+        <div class="board-title">窑状态阵</div>
+        <div class="lamp-grid">
+            @foreach (var c in _chambers)
+            {
+                <div class="lamp @LampClass(c)">
+                    <div class="lamp-no">@c.ChamberNo</div>
+                    <div class="lamp-stage">@CuringMonitorService.StageName(c.Snapshot.Stage)</div>
+                    <div class="lamp-temp">@c.Snapshot.TempC.ToString("F1")℃</div>
+                </div>
+            }
+        </div>
+    </div>
+
+    <div class="board-cell">
+        <div class="board-title">核心 KPI</div>
+        <div class="kpi-row">
+            <div class="kpi"><div class="kpi-num">@_kpi.ActiveChambers</div><div class="kpi-label">在养窑数</div></div>
+            <div class="kpi"><div class="kpi-num">@_kpi.TodayOutput</div><div class="kpi-label">当日产量(片)</div></div>
+            <div class="kpi"><div class="kpi-num">@(_kpi.PassRate)%</div><div class="kpi-label">合格率</div></div>
+            <div class="kpi"><div class="kpi-num text-danger">@_kpi.ActiveAlarmCount</div><div class="kpi-label">活动报警</div></div>
+        </div>
+    </div>
+
+    <div class="board-cell">
+        <div class="board-title">实时报警</div>
+        <div class="alarm-scroll">
+            @foreach (var a in _alarms.Take(6))
+            {
+                <div class="alarm-item level@(a.Level)">
+                    <span class="alarm-chamber">@a.ChamberNo</span>
+                    <span>@a.Message</span>
+                    <span class="alarm-time">@a.RaisedAt.ToLocalTime().ToString("HH:mm:ss")</span>
+                </div>
+            }
+            @if (_alarms.Count == 0)
+            {
+                <div class="text-muted small">当前无活动报警</div>
+            }
+        </div>
+    </div>
+
+    <div class="board-cell">
+        <div class="board-title">厂区 2D 拓扑</div>
+        <div class="site-map">
+            @foreach (var c in _chambers)
+            {
+                <div class="site-block @LampClass(c)">
+                    <span>@c.ChamberNo</span>
+                    <small>@c.Snapshot.TempC.ToString("F0")℃ / @c.Snapshot.HumPct.ToString("F0")%</small>
+                </div>
+            }
+        </div>
+    </div>
+
+    <div class="board-cell">
+        <div class="board-title">窑 @(_selected?.ChamberNo) 实时曲线</div>
+        @if (_selected is not null)
+        {
+            <SvgCuringChart Points="_selected.Points" />
+        }
+    </div>
+
+    <div class="board-cell">
+        <div class="board-title">能耗与运行</div>
+        <div class="kpi-row">
+            <div class="kpi"><div class="kpi-num">@_kpi.AvgPeakTemp</div><div class="kpi-label">平均峰值温度℃</div></div>
+            <div class="kpi"><div class="kpi-num">@_kpi.TotalSegments</div><div class="kpi-label">累计管片(片)</div></div>
+        </div>
+        <div class="small text-muted mt-2">蒸汽/电耗接入 PLC 后显示（P2）</div>
+    </div>
+
+    <div class="board-cell">
+        <div class="board-title">产量概览</div>
+        <div class="kpi-row">
+            <div class="kpi"><div class="kpi-num">@_kpi.TodayOutput</div><div class="kpi-label">今日出窑</div></div>
+            <div class="kpi"><div class="kpi-num">@(_kpi.TotalSegments - _kpi.TodayOutput)</div><div class="kpi-label">历史累计</div></div>
+        </div>
+    </div>
+
+    <div class="board-cell">
+        <div class="board-title">阶段甘特总览</div>
+        @foreach (var c in _chambers.Take(5))
+        {
+            <div class="gantt-row">
+                <span class="gantt-no">@c.ChamberNo</span>
+                <div class="gantt-track">
+                    @foreach (var p in c.Progress)
+                    {
+                        <div class="gantt-seg @(p.Done ? "done" : p.Current ? "current" : "")"
+                             title="@p.StageName @p.ElapsedMin/@p.PlannedMin min"
+                             style="flex:@p.PlannedMin">
+                            @if (p.PlannedMin >= 120)
+                            {
+                                <span>@p.StageName</span>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+
+    <div class="board-cell">
+        <div class="board-title">系统状态</div>
+        <div class="small">
+            <div>采集周期：2s（时间加速 x300）</div>
+            <div>数据更新：@_lastUpdate</div>
+            <div>当前用户：@Session.Current?.DisplayName</div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private IReadOnlyList<CuringChamberState> _chambers = Array.Empty<CuringChamberState>();
+    private IReadOnlyList<CuringAlarmRow> _alarms = Array.Empty<CuringAlarmRow>();
+    private CuringKpi _kpi = new(0, 0, 0, 100, 0, 0);
+    private CuringChamberState? _selected;
+    private string _lastUpdate = "-";
+    private PeriodicTimer? _timer;
+    private CancellationTokenSource? _cts;
+    private int _tick;
+    private int _rotateIndex;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Refresh();
+        _cts = new CancellationTokenSource();
+        _timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
+        _ = Loop(_cts.Token);
+    }
+
+    private async Task Loop(CancellationToken ct)
+    {
+        try
+        {
+            while (await _timer!.WaitForNextTickAsync(ct))
+            {
+                await Refresh();
+                // 每 3 帧（约 6 秒）轮播一次选中窑
+                _tick++;
+                if (_tick % 3 == 0 && _chambers.Count > 0)
+                {
+                    _rotateIndex = (_rotateIndex + 1) % _chambers.Count;
+                    _selected = _chambers[_rotateIndex];
+                }
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private async Task Refresh()
+    {
+        _chambers = Curing.Chambers;
+        if (_selected is null || !_chambers.Any(c => c.ChamberNo == _selected.ChamberNo))
+        {
+            _selected = _chambers.FirstOrDefault();
+        }
+        else
+        {
+            _selected = _chambers.First(c => c.ChamberNo == _selected.ChamberNo);
+        }
+
+        _alarms = await Store.QueryOpenAlarmsAsync();
+        _kpi = await Curing.GetKpiAsync();
+        _lastUpdate = DateTime.Now.ToString("HH:mm:ss");
+    }
+
+    private static string LampClass(CuringChamberState c)
+    {
+        if (c.HasActiveAlarm) return "lamp-red";
+        return c.Snapshot.Stage switch
+        {
+            CuringStage.Completed => "lamp-gray",
+            CuringStage.Holding => "lamp-green",
+            _ => "lamp-yellow",
+        };
+    }
+
+    public void Dispose()
+    {
+        _cts?.Cancel();
+        _cts?.Dispose();
+        _timer?.Dispose();
+    }
+}

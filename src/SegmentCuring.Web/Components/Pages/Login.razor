@@ -1,0 +1,89 @@
+@page "/login"
+@inject AuthService Auth
+@inject WebSession Session
+@inject NavigationManager Nav
+
+<PageTitle>登录 - 液压站监控系统</PageTitle>
+
+<div class="login-wrap">
+    <div class="login-card">
+        <h3>液压站监控系统</h3>
+        <p class="text-muted">v1.2 · Web 监控端</p>
+
+        <div class="mb-3">
+            <label class="form-label">用户名</label>
+            <input class="form-control" @bind="_userName" @bind:event="oninput" autocomplete="username" />
+        </div>
+        <div class="mb-3">
+            <label class="form-label">密码</label>
+            <input class="form-control" type="password" @bind="_password" @bind:event="oninput"
+                   autocomplete="current-password" @onkeydown="OnKeyDown" />
+        </div>
+
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <div class="alert alert-danger py-2">@_error</div>
+        }
+
+        <button class="btn btn-primary w-100" @onclick="DoLogin" disabled="@_busy">
+            @(_busy ? "登录中…" : "登 录")
+        </button>
+    </div>
+</div>
+
+@code {
+    private string _userName = "";
+    private string _password = "";
+    private string? _error;
+    private bool _busy;
+
+    protected override void OnInitialized()
+    {
+        if (Session.IsAuthenticated) Nav.NavigateTo("/");
+    }
+
+    private async Task OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await DoLogin();
+    }
+
+    private async Task DoLogin()
+    {
+        if (_busy) return;
+        if (string.IsNullOrWhiteSpace(_userName) || string.IsNullOrEmpty(_password))
+        {
+            _error = "请输入用户名和密码。";
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            var result = await Auth.LoginAsync(_userName.Trim(), _password);
+            if (result.Succeeded)
+            {
+                Session.SignIn(result.Session!);
+                Nav.NavigateTo("/");
+                return;
+            }
+
+            _error = result.Outcome switch
+            {
+                AuthOutcome.LockedOut => $"账号已锁定，请 {(result.LockedUntil?.ToLocalTime() - DateTimeOffset.Now)?.Minutes + 1 ?? 1} 分钟后再试。",
+                AuthOutcome.Disabled => "账号已禁用，请联系管理员。",
+                _ => result.FailedCount > 0
+                    ? $"用户名或密码错误（第 {result.FailedCount} 次，连续 {AuthService.MaxFailedAttempts} 次将锁定 5 分钟）。"
+                    : "用户名或密码错误。",
+            };
+        }
+        catch (Exception ex)
+        {
+            _error = $"登录失败：{ex.Message}";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

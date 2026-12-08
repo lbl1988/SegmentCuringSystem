@@ -1,0 +1,57 @@
+@using System.Text
+
+@* 养护温湿度双折线：温度 0~80℃（蓝）/ 湿度 0~100%RH（橙） *@
+<div class="trend-wrap">
+    <svg viewBox="0 0 1000 260" preserveAspectRatio="none" class="trend-svg">
+        @for (var g = 1; g < 4; g++)
+        {
+            <line x1="0" y1="@(260 / 4 * g)" x2="1000" y2="@(260 / 4 * g)" class="grid-line" />
+        }
+        @if (!string.IsNullOrEmpty(_temp))
+        {
+            <polyline points="@_temp" class="line-pressure" />
+        }
+        @if (!string.IsNullOrEmpty(_hum))
+        {
+            <polyline points="@_hum" class="line-temp" />
+        }
+    </svg>
+    <div class="trend-legend">
+        <span class="legend-pressure">温度 @LatestTemp ℃</span>
+        <span class="legend-temp">湿度 @LatestHum %RH</span>
+    </div>
+</div>
+
+@code {
+    private const double W = 1000;
+    private const double H = 260;
+    private const int Capacity = 600;
+
+    [Parameter] public IReadOnlyList<CurvePoint> Points { get; set; } = Array.Empty<CurvePoint>();
+
+    private string _temp = "";
+    private string _hum = "";
+
+    private string LatestTemp => Points.Count > 0 ? Points[^1].TempC.ToString("F1") : "--";
+    private string LatestHum => Points.Count > 0 ? Points[^1].HumPct.ToString("F0") : "--";
+
+    protected override void OnParametersSet()
+    {
+        _temp = Build(Points.Select(p => p.TempC).ToList(), 0, 80);
+        _hum = Build(Points.Select(p => p.HumPct).ToList(), 0, 100);
+    }
+
+    private static string Build(IReadOnlyList<double> values, double min, double max)
+    {
+        if (values.Count == 0) return "";
+        var sb = new StringBuilder(values.Count * 12);
+        for (var i = 0; i < values.Count; i++)
+        {
+            var x = i / (double)(Capacity - 1) * W;
+            var ratio = Math.Clamp((values[i] - min) / (max - min), 0, 1);
+            var y = H - ratio * (H - 10) - 5;
+            sb.Append(x.ToString("F1")).Append(',').Append(y.ToString("F1")).Append(' ');
+        }
+        return sb.ToString();
+    }
+}

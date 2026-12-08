@@ -1,0 +1,73 @@
+@page "/chambers"
+@implements IDisposable
+@inject CuringMonitorService Curing
+
+<PageTitle>窑区监控 - 管片养护车间</PageTitle>
+
+<h4>窑区监控</h4>
+<p class="text-muted small">点击任一养护窑查看温湿度曲线、阶段进度与阀门状态。</p>
+
+<div class="chamber-grid">
+    @foreach (var c in _chambers)
+    {
+        <a class="chamber-card @(c.HasActiveAlarm ? "card-alarm" : "")" href="chambers/@c.ChamberNo">
+            <div class="chamber-head">
+                <span class="chamber-no">@c.ChamberNo</span>
+                <span class="stage-badge stage-@((int)c.Snapshot.Stage)">@CuringMonitorService.StageName(c.Snapshot.Stage)</span>
+            </div>
+            <div class="chamber-name">@c.Name · @c.Recipe.Name</div>
+            <div class="chamber-metrics">
+                <div><b>@c.Snapshot.TempC.ToString("F1")</b><small>℃</small></div>
+                <div><b>@c.Snapshot.HumPct.ToString("F0")</b><small>%RH</small></div>
+            </div>
+            <div class="level-bar"><div class="level-fill" style="width:@ProgressPct(c)%"></div></div>
+            <div class="small text-muted mt-1">剩余 @c.RemainingMin min · 批次 @c.BatchNo</div>
+            @if (c.HasActiveAlarm)
+            {
+                <div class="small text-danger mt-1">⚠ @c.ActiveAlarms.Count 条报警：@c.ActiveAlarms[0].Message</div>
+            }
+        </a>
+    }
+</div>
+
+@code {
+    private IReadOnlyList<CuringChamberState> _chambers = Array.Empty<CuringChamberState>();
+    private PeriodicTimer? _timer;
+    private CancellationTokenSource? _cts;
+
+    protected override void OnInitialized()
+    {
+        _chambers = Curing.Chambers;
+        _cts = new CancellationTokenSource();
+        _timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
+        _ = Loop(_cts.Token);
+    }
+
+    private async Task Loop(CancellationToken ct)
+    {
+        try
+        {
+            while (await _timer!.WaitForNextTickAsync(ct))
+            {
+                _chambers = Curing.Chambers;
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private static int ProgressPct(CuringChamberState c)
+    {
+        var total = c.Recipe.TotalMinutes;
+        if (total <= 0) return 0;
+        var done = total - c.RemainingMin;
+        return Math.Clamp(done * 100 / total, 0, 100);
+    }
+
+    public void Dispose()
+    {
+        _cts?.Cancel();
+        _cts?.Dispose();
+        _timer?.Dispose();
+    }
+}

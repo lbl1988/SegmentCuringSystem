@@ -1,0 +1,73 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject WebSession Session
+@inject NavigationManager Nav
+
+<header class="topbar">
+    <span class="brand">管片养护监控</span>
+    @if (Session.IsAuthenticated)
+    {
+        <nav class="topnav">
+            <NavLink href="" Match="NavLinkMatch.All">养护大屏</NavLink>
+            <NavLink href="chambers">窑区监控</NavLink>
+            <NavLink href="segments">管片追溯</NavLink>
+            <NavLink href="curing-alarms">养护报警</NavLink>
+            <NavLink href="curing-quality">质检复核</NavLink>
+            @if (Session.Current!.Role is UserRole.Engineer or UserRole.Admin)
+            {
+                <NavLink href="curing-recipes">养护配方</NavLink>
+            }
+            @if (Session.Current!.HasPermission(Permission.ManageUsers))
+            {
+                <NavLink href="users">用户管理</NavLink>
+            }
+        </nav>
+        <span class="user-info">@Session.Current!.DisplayName（@RoleText(Session.Current.Role)）</span>
+        <button class="btn btn-sm btn-outline-light" @onclick="Logout">注销</button>
+    }
+</header>
+
+<main class="content">
+    @Body
+</main>
+
+<div id="blazor-error-ui" data-nosnippet>
+    连接已断开，请刷新页面。
+    <a href="." class="reload">刷新</a>
+</div>
+
+@code {
+    protected override void OnInitialized()
+    {
+        Session.Changed += OnSessionChanged;
+        RedirectIfAnonymous();
+    }
+
+    protected override void OnParametersSet() => RedirectIfAnonymous();
+
+    private void RedirectIfAnonymous()
+    {
+        var relative = Nav.ToBaseRelativePath(Nav.Uri);
+        if (!Session.IsAuthenticated && !relative.StartsWith("login", StringComparison.OrdinalIgnoreCase))
+        {
+            Nav.NavigateTo("/login");
+        }
+    }
+
+    private void OnSessionChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private void Logout()
+    {
+        Session.SignOut();
+        Nav.NavigateTo("/login");
+    }
+
+    private static string RoleText(UserRole role) => role switch
+    {
+        UserRole.Admin => "管理员",
+        UserRole.Engineer => "工程师",
+        _ => "操作员",
+    };
+
+    public void Dispose() => Session.Changed -= OnSessionChanged;
+}
