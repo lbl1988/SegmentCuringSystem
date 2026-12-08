@@ -139,8 +139,8 @@ body { background: #0b1220; color: #cfd8e3; margin: 0; }
     letter-spacing: 1px;
 }
 
-/* 窑状态灯阵：自适应 5-12 窑 */
-.lamp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 8px; }
+/* 窑状态灯阵：12 窑 = 两排 × 六列 均布 */
+.lamp-grid { display: grid; grid-template-columns: repeat(6, 1fr); grid-template-rows: repeat(2, 1fr); gap: 8px; }
 .lamp {
     border-radius: 8px; padding: 10px 6px; text-align: center;
     background: #0a1428; border: 1px solid transparent;
@@ -444,6 +444,6 @@ table tbody tr:hover td { color: #ffffff; }
 }
 @media (max-width: 720px) {
     .board-grid { grid-template-columns: 1fr; }
-    .lamp-grid { grid-template-columns: repeat(3, 1fr); }
+    .lamp-grid { grid-template-columns: repeat(3, 1fr); grid-template-rows: auto; }
     .site-map { grid-template-columns: repeat(3, 1fr); }
 }
