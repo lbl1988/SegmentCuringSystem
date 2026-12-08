@@ -336,9 +336,50 @@ body { background: #0b1220; color: #cfd8e3; margin: 0; }
 .compliance-fail { background: rgba(239,68,68,.2); color: #fca5a5; }
 
 /* ===== 表格/表单深色调整 ===== */
-table { color: #cfd8e3; }
-table thead th { background: #111a2e; color: #60a5fa; border-color: #1e3a5f; font-weight: 600; }
-table tbody td { border-color: #1e3a5f; }
+/* Bootstrap 5 的 .table 通过 --bs-table-color 控制文字颜色，特异性高于 table 元素选择器，
+   直接覆盖 CSS 变量让表格文字在深色背景上可读 */
+.table {
+    --bs-table-bg: transparent;
+    --bs-table-color: #e2e8f0;
+    --bs-table-border-color: #1e3a5f;
+    --bs-table-hover-bg: #1e2d4a;
+    --bs-table-hover-color: #ffffff;
+    --bs-table-striped-bg: rgba(30, 45, 74, 0.5);
+    --bs-table-striped-color: #e2e8f0;
+    color: #e2e8f0;
+}
+.table > :not(caption) > * > * {
+    background-color: transparent !important;
+    color: inherit;
+}
+table { color: #e2e8f0; }
+table thead th {
+    background: #0f1c33 !important;
+    color: #60a5fa !important;
+    border-color: #1e3a5f !important;
+    font-weight: 600;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+}
+table tbody td { border-color: #1e3a5f; color: #cfd8e3; }
+table tbody tr:hover { background: #1e2d4a; }
+table tbody tr:hover td { color: #ffffff; }
+
+/* Bootstrap 文字色 utility 在深色背景下调亮，提升对比度 */
+.text-muted { color: #94a3b8 !important; }
+.text-success { color: #4ade80 !important; }
+.text-danger { color: #f87171 !important; }
+.text-warning { color: #fbbf24 !important; }
+.text-primary { color: #60a5fa !important; }
+.text-secondary { color: #94a3b8 !important; }
+.text-info { color: #22d3ee !important; }
+.text-white { color: #ffffff !important; }
+.text-center { color: inherit; }
+
+/* metric-card 详情值文字加粗显示 */
+.metric-card .fw-bold { color: #e2e8f0; }
+
 .form-label { color: #94a3b8; }
 .form-control, .form-select {
     background: #0a1428 !important; color: #e2e8f0 !important;
