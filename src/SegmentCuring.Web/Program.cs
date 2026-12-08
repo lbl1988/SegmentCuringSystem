@@ -245,6 +245,18 @@ app.MapGet("/health", (CuringMonitorService s) => Results.Ok(new
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 
+// 养护报警页导出养护报表：浏览器直接下载，走 Cookie 认证
+app.MapGet("/curing-alarms/report", async (CuringStore store, CuringExportService export) =>
+{
+    var segments = await store.QuerySegmentsAsync(2000);
+    var alarms = await store.QueryAlarmsAsync(
+        DateTimeOffset.UtcNow.AddDays(-30), DateTimeOffset.UtcNow);
+    var bytes = export.BuildReportWorkbook(segments, alarms);
+    var fileName = $"curing_report_{DateTime.Now:yyyyMMdd_HHmmss}.xlsx";
+    return Results.File(bytes,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileName);
+}).RequireAuthorization();
+
 // 管片追溯页导出：浏览器直接下载，走 Cookie 认证（不经过 /exports 的 X-Api-Key 通道）
 app.MapGet("/segments/export", async (CuringStore store, CuringExportService export) =>
 {
@@ -252,6 +264,17 @@ app.MapGet("/segments/export", async (CuringStore store, CuringExportService exp
     var rows = await store.QuerySegmentsAsync(100000);
     var bytes = export.BuildSegmentsWorkbook(rows);
     var fileName = $"管片档案_{DateTime.Now:yyyyMMdd_HHmmss}.xlsx";
+    return Results.File(bytes,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileName);
+}).RequireAuthorization();
+
+// 质检复核导出：检测记录 + 复核流水，走 Cookie 认证
+app.MapGet("/curing-quality/export", async (CuringStore store, CuringExportService export) =>
+{
+    var records = await store.QueryQualityAsync(100000);
+    var logs = await store.QueryQualityReviewLogsAsync(100000);
+    var bytes = export.BuildQualityWorkbook(records, logs);
+    var fileName = $"质检复核_{DateTime.Now:yyyyMMdd_HHmmss}.xlsx";
     return Results.File(bytes,
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileName);
 }).RequireAuthorization();

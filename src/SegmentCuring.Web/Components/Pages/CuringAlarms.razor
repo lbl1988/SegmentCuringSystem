@@ -2,25 +2,20 @@
 @implements IDisposable
 @inject CuringStore Store
 @inject CuringMonitorService Curing
-@inject CuringExportService Export
 @inject WebSession Session
 
 <PageTitle>养护报警 - 管片养护车间</PageTitle>
 
-<div class="d-flex align-items-center mb-2">
+<div class="d-flex flex-wrap align-items-center gap-2 mb-2">
     <h4 class="mb-0">养护报警中心</h4>
-    <button class="btn btn-sm btn-success ms-auto" @onclick="ExportReport" disabled="@_exporting">
-        @(_exporting ? "导出中…" : "导出养护报表 Excel")
-    </button>
+    <a class="btn btn-sm btn-success ms-auto" href="/curing-alarms/report" download>
+        导出养护报表 Excel
+    </a>
 </div>
 
 @if (!string.IsNullOrEmpty(_message))
 {
     <div class="small mb-2 @(_isError ? "text-danger" : "text-success")">@_message</div>
-}
-@if (_downloadFile is not null)
-{
-    <div class="small mb-2"><a href="/exports/@_downloadFile" download>点击下载：@_downloadFile</a></div>
 }
 
 <div class="panel">
@@ -89,9 +84,7 @@
     private IReadOnlyList<CuringAlarmRow> _active = Array.Empty<CuringAlarmRow>();
     private IReadOnlyList<CuringAlarmRow> _history = Array.Empty<CuringAlarmRow>();
     private string? _message;
-    private string? _downloadFile;
     private bool _isError;
-    private bool _exporting;
     private PeriodicTimer? _timer;
     private CancellationTokenSource? _cts;
     private int _tick;
@@ -147,31 +140,6 @@
         {
             _message = ex.Message;
             _isError = true;
-        }
-    }
-
-    private async Task ExportReport()
-    {
-        _exporting = true;
-        _message = null;
-        try
-        {
-            var segs = await Store.QuerySegmentsAsync(2000);
-            var alarms = await Store.QueryAlarmsAsync(
-                DateTimeOffset.UtcNow.AddDays(-30), DateTimeOffset.UtcNow);
-            var dir = Path.Combine(AppContext.BaseDirectory, "Data", "Exports");
-            _downloadFile = await Task.Run(() => Export.ExportReport(segs, alarms, dir));
-            _message = "导出完成。";
-            _isError = false;
-        }
-        catch (Exception ex)
-        {
-            _message = $"导出失败：{ex.Message}";
-            _isError = true;
-        }
-        finally
-        {
-            _exporting = false;
         }
     }
 

@@ -109,6 +109,15 @@ public sealed record SegmentRow(
     string Status,
     double? StrengthEstimate = null);
 
+/// <summary>质检复核流水（每次放行/退回/改判都追加一条）。</summary>
+public sealed record QualityReviewLogRow(
+    long Id,
+    long InspectionId,
+    string SegmentNo,
+    string ReviewedBy,
+    DateTimeOffset ReviewedAt,
+    string ReviewResult);
+
 /// <summary>AI/人工质检记录。</summary>
 public sealed record QualityInspectionRow(
     long Id,

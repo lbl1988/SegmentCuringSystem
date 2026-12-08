@@ -104,8 +104,27 @@ public sealed class CuringStore
             );
             CREATE INDEX IF NOT EXISTS IX_Quality_Segment ON QualityInspection(SegmentNo);
             CREATE INDEX IF NOT EXISTS IX_Quality_Checked ON QualityInspection(CheckedAt);
+
+            CREATE TABLE IF NOT EXISTS QualityReviewLog(
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                InspectionId INTEGER NOT NULL,
+                SegmentNo TEXT NOT NULL,
+                ReviewedBy TEXT NOT NULL,
+                ReviewedAt TEXT NOT NULL,
+                ReviewResult TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS IX_QualityReview_Inspection ON QualityReviewLog(InspectionId);
             """;
         await cmd.ExecuteNonQueryAsync(ct);
+
+        // 旧库补流水：把已经有复核结论但缺少流水记录的行补一条，保证改判历史从升级后连续可查。
+        await ExecuteNonQueryAsync(conn, """
+            INSERT INTO QualityReviewLog(InspectionId, SegmentNo, ReviewedBy, ReviewedAt, ReviewResult)
+            SELECT q.Id, q.SegmentNo, q.ReviewedBy, q.ReviewedAt, q.ReviewResult
+            FROM QualityInspection q
+            WHERE q.ReviewedAt IS NOT NULL AND q.ReviewedBy IS NOT NULL AND q.ReviewResult IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM QualityReviewLog l WHERE l.InspectionId = q.Id)
+            """, ct: ct);
 
         // 报警对账：重启后状态机归零，历史未恢复记录先统一关闭（条件持续会按确认延时重新触发），
         // 再建立“同一窑 + 同一代码仅一条未恢复”的部分唯一索引，杜绝重复与幽灵报警。
@@ -612,21 +631,70 @@ public sealed class CuringStore
         return list;
     }
 
-    /// <summary>人工复核质检结果（合格放行 / 退回返工）。</summary>
+    /// <summary>人工复核质检结果：更新最新结论，同时追加一条不可篡改的复核流水（保留改判历史）。</summary>
     public async Task ReviewQualityAsync(
-        long id, string user, DateTimeOffset at, string reviewResult, CancellationToken ct = default)
+        long id, string segmentNo, string user, DateTimeOffset at, string reviewResult,
+        CancellationToken ct = default)
+    {
+        await using var conn = await OpenAsync(ct);
+        await using var tx = await conn.BeginTransactionAsync(ct);
+
+        await using (var update = conn.CreateCommand())
+        {
+            update.Transaction = (SqliteTransaction)tx;
+            update.CommandText = """
+                UPDATE QualityInspection SET ReviewedBy=$u, ReviewedAt=$at, ReviewResult=$rr
+                WHERE Id=$id
+                """;
+            update.Parameters.AddWithValue("$u", user);
+            update.Parameters.AddWithValue("$at", at.UtcDateTime.ToString("O"));
+            update.Parameters.AddWithValue("$rr", reviewResult);
+            update.Parameters.AddWithValue("$id", id);
+            await update.ExecuteNonQueryAsync(ct);
+        }
+
+        await using (var log = conn.CreateCommand())
+        {
+            log.Transaction = (SqliteTransaction)tx;
+            log.CommandText = """
+                INSERT INTO QualityReviewLog(InspectionId, SegmentNo, ReviewedBy, ReviewedAt, ReviewResult)
+                VALUES($id, $seg, $u, $at, $rr)
+                """;
+            log.Parameters.AddWithValue("$id", id);
+            log.Parameters.AddWithValue("$seg", segmentNo);
+            log.Parameters.AddWithValue("$u", user);
+            log.Parameters.AddWithValue("$at", at.UtcDateTime.ToString("O"));
+            log.Parameters.AddWithValue("$rr", reviewResult);
+            await log.ExecuteNonQueryAsync(ct);
+        }
+
+        await tx.CommitAsync(ct);
+    }
+
+    /// <summary>复核流水（按时间倒序），用于页面展示与导出。</summary>
+    public async Task<IReadOnlyList<QualityReviewLogRow>> QueryQualityReviewLogsAsync(
+        int limit = 2000, CancellationToken ct = default)
     {
         await using var conn = await OpenAsync(ct);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            UPDATE QualityInspection SET ReviewedBy=$u, ReviewedAt=$at, ReviewResult=$rr
-            WHERE Id=$id
+            SELECT Id, InspectionId, SegmentNo, ReviewedBy, ReviewedAt, ReviewResult
+            FROM QualityReviewLog ORDER BY Id DESC LIMIT $l
             """;
-        cmd.Parameters.AddWithValue("$u", user);
-        cmd.Parameters.AddWithValue("$at", at.UtcDateTime.ToString("O"));
-        cmd.Parameters.AddWithValue("$rr", reviewResult);
-        cmd.Parameters.AddWithValue("$id", id);
-        await cmd.ExecuteNonQueryAsync(ct);
+        cmd.Parameters.AddWithValue("$l", limit);
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        var list = new List<QualityReviewLogRow>();
+        while (await r.ReadAsync(ct))
+        {
+            list.Add(new QualityReviewLogRow(
+                Id: r.GetInt64(0),
+                InspectionId: r.GetInt64(1),
+                SegmentNo: r.GetString(2),
+                ReviewedBy: r.GetString(3),
+                ReviewedAt: DateTimeOffset.Parse(r.GetString(4)),
+                ReviewResult: r.GetString(5)));
+        }
+        return list;
     }
 
     private static SegmentRow ReadSegment(SqliteDataReader r) => new(

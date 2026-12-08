@@ -6,6 +6,65 @@ namespace HydraulicMonitor.Web.Services;
 /// <summary>养护报表导出（Excel）：管片档案 + 报警记录。</summary>
 public sealed class CuringExportService
 {
+    /// <summary>质检复核导出：检测记录 + 复核流水两个工作表。</summary>
+    public byte[] BuildQualityWorkbook(
+        IReadOnlyList<QualityInspectionRow> records,
+        IReadOnlyList<QualityReviewLogRow> logs)
+    {
+        using var wb = new XLWorkbook();
+
+        var counts = logs.GroupBy(l => l.InspectionId).ToDictionary(g => g.Key, g => g.Count());
+        var ws = wb.AddWorksheet("质检记录");
+        string[] headers =
+        {
+            "管片编号", "检测时间", "AI 结果", "缺陷类型", "置信度",
+            "复核人", "复核时间", "复核结论", "复核次数",
+        };
+        for (var c = 0; c < headers.Length; c++) ws.Cell(1, c + 1).Value = headers[c];
+
+        var r = 2;
+        foreach (var q in records)
+        {
+            ws.Cell(r, 1).Value = q.SegmentNo;
+            ws.Cell(r, 2).Value = q.CheckedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
+            ws.Cell(r, 3).Value = q.Result;
+            ws.Cell(r, 4).Value = q.DefectType ?? "";
+            ws.Cell(r, 5).Value = q.Confidence?.ToString("P0") ?? "";
+            ws.Cell(r, 6).Value = q.ReviewedBy ?? "";
+            ws.Cell(r, 7).Value = q.ReviewedAt?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? "";
+            ws.Cell(r, 8).Value = q.ReviewResult ?? "待复核";
+            ws.Cell(r, 9).Value = counts.TryGetValue(q.Id, out var n) ? n : 0;
+            r++;
+        }
+
+        ws.SheetView.FreezeRows(1);
+        if (r > 2) ws.Range(1, 1, r - 1, headers.Length).SetAutoFilter();
+        ws.Columns().AdjustToContents();
+
+        var ws2 = wb.AddWorksheet("复核流水");
+        string[] headers2 = { "管片编号", "检测记录ID", "复核人", "复核时间", "复核结论" };
+        for (var c = 0; c < headers2.Length; c++) ws2.Cell(1, c + 1).Value = headers2[c];
+
+        r = 2;
+        foreach (var l in logs)
+        {
+            ws2.Cell(r, 1).Value = l.SegmentNo;
+            ws2.Cell(r, 2).Value = l.InspectionId;
+            ws2.Cell(r, 3).Value = l.ReviewedBy;
+            ws2.Cell(r, 4).Value = l.ReviewedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
+            ws2.Cell(r, 5).Value = l.ReviewResult;
+            r++;
+        }
+
+        ws2.SheetView.FreezeRows(1);
+        if (r > 2) ws2.Range(1, 1, r - 1, headers2.Length).SetAutoFilter();
+        ws2.Columns().AdjustToContents();
+
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return ms.ToArray();
+    }
+
     /// <summary>管片追溯页导出：列结构与页面表格一致，直接返回 xlsx 字节。</summary>
     public byte[] BuildSegmentsWorkbook(IReadOnlyList<SegmentRow> segments)
     {
@@ -52,13 +111,10 @@ public sealed class CuringExportService
         return ms.ToArray();
     }
 
-    public string ExportReport(
+    public byte[] BuildReportWorkbook(
         IReadOnlyList<SegmentRow> segments,
-        IReadOnlyList<CuringAlarmRow> alarms,
-        string outputDir)
+        IReadOnlyList<CuringAlarmRow> alarms)
     {
-        Directory.CreateDirectory(outputDir);
-
         using var wb = new XLWorkbook();
 
         var ws1 = wb.AddWorksheet("管片档案");
@@ -109,9 +165,8 @@ public sealed class CuringExportService
         }
         ws2.Columns().AdjustToContents();
 
-        var fileName = $"curing_report_{DateTime.Now:yyyyMMdd_HHmmss}.xlsx";
-        var path = Path.Combine(outputDir, fileName);
-        wb.SaveAs(path);
-        return fileName;
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return ms.ToArray();
     }
 }

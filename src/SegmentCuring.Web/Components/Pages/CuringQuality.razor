@@ -25,12 +25,13 @@
 <div class="panel">
     <div class="d-flex align-items-center mb-2">
         <div class="panel-title mb-0">检测记录（最近 @_all.Count 条）</div>
-        <button class="btn btn-sm btn-outline-secondary ms-auto" @onclick="Load">刷新</button>
+        <a class="btn btn-sm btn-outline-success ms-auto" href="/curing-quality/export" download>导出 Excel</a>
+        <button class="btn btn-sm btn-outline-secondary ms-2" @onclick="Load">刷新</button>
     </div>
     <div class="table-scroll">
         <table class="table table-sm">
             <thead>
-                <tr><th>管片编号</th><th>检测时间</th><th>AI 结果</th><th>缺陷类型</th><th>置信度</th><th>复核人</th><th>复核结论</th><th>操作</th></tr>
+                <tr><th>管片编号</th><th>检测时间</th><th>AI 结果</th><th>缺陷类型</th><th>置信度</th><th>复核人</th><th>复核结论</th><th>复核记录</th><th>操作</th></tr>
             </thead>
             <tbody>
                 @foreach (var q in _all)
@@ -44,17 +45,46 @@
                         <td>@(q.ReviewedBy ?? "-")</td>
                         <td>@(q.ReviewResult ?? "待复核")</td>
                         <td>
+                            @if (History(q.Id) is { Count: > 0 } logs)
+                            {
+                                <details>
+                                    <summary class="small text-info" style="cursor:pointer">@logs.Count 次</summary>
+                                    @foreach (var l in logs)
+                                    {
+                                        <div class="small text-muted">
+                                            @l.ReviewedAt.ToLocalTime().ToString("MM-dd HH:mm") @l.ReviewedBy · @l.ReviewResult
+                                        </div>
+                                    }
+                                </details>
+                            }
+                            else
+                            {
+                                <span class="small text-muted">-</span>
+                            }
+                        </td>
+                        <td>
                             @if (q.ReviewedAt is null && CanReview)
                             {
                                 <button class="btn btn-sm btn-outline-success me-1" @onclick="() => Review(q.Id, q.SegmentNo, true)">放行</button>
                                 <button class="btn btn-sm btn-outline-danger" @onclick="() => Review(q.Id, q.SegmentNo, false)">退回</button>
+                            }
+                            else if (CanReReview)
+                            {
+                                @if (q.ReviewResult != "放行")
+                                {
+                                    <button class="btn btn-sm btn-outline-success me-1" @onclick="() => Review(q.Id, q.SegmentNo, true)">改判放行</button>
+                                }
+                                @if (q.ReviewResult != "退回返工")
+                                {
+                                    <button class="btn btn-sm btn-outline-danger" @onclick="() => Review(q.Id, q.SegmentNo, false)">改判退回</button>
+                                }
                             }
                         </td>
                     </tr>
                 }
                 @if (_all.Count == 0)
                 {
-                    <tr><td colspan="8" class="text-center text-muted">暂无检测记录，等待下一轮出窑。</td></tr>
+                    <tr><td colspan="9" class="text-center text-muted">暂无检测记录，等待下一轮出窑。</td></tr>
                 }
             </tbody>
         </table>
@@ -63,25 +93,38 @@
 
 @code {
     private IReadOnlyList<QualityInspectionRow> _all = Array.Empty<QualityInspectionRow>();
+    private IReadOnlyDictionary<long, IReadOnlyList<QualityReviewLogRow>> _logs =
+        new Dictionary<long, IReadOnlyList<QualityReviewLogRow>>();
     private string? _message;
 
     private bool CanReview => Session.Current?.Role is UserRole.Engineer or UserRole.Admin or UserRole.Operator;
+
+    /// <summary>改判会留下流水，限制为工程师/管理员。</summary>
+    private bool CanReReview => Session.Current?.Role is UserRole.Engineer or UserRole.Admin;
 
     protected override Task OnInitializedAsync() => Load();
 
     private async Task Load()
     {
         _all = await Store.QueryQualityAsync(300);
+        var logs = await Store.QueryQualityReviewLogsAsync(3000);
+        _logs = logs
+            .GroupBy(l => l.InspectionId)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<QualityReviewLogRow>)g.ToList());
     }
+
+    private IReadOnlyList<QualityReviewLogRow>? History(long inspectionId) =>
+        _logs.TryGetValue(inspectionId, out var logs) ? logs : null;
 
     private async Task Review(long id, string segmentNo, bool pass)
     {
         AuthService.Require(Session.Current, Permission.View);
         var user = Session.Current!.UserName;
-        await Store.ReviewQualityAsync(id, user, DateTimeOffset.UtcNow, pass ? "放行" : "退回返工");
+        var result = pass ? "放行" : "退回返工";
+        await Store.ReviewQualityAsync(id, segmentNo, user, DateTimeOffset.UtcNow, result);
         // 质检结论回写管片档案状态，避免"疑似缺陷"与"合格"两处口径矛盾。
         await Store.UpdateSegmentStatusAsync(segmentNo, pass ? "合格" : "返工");
-        _message = $"检测 #{id} 已由 {user} 判定为{(pass ? "放行" : "退回返工")}。";
+        _message = $"检测 #{id} 已由 {user} 判定为{result}，复核流水已记录。";
         await Load();
     }
 }
