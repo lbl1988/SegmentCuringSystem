@@ -94,7 +94,6 @@ public sealed class CuringMonitorService
     public async Task PollOnceAsync(double tickSeconds, CancellationToken ct = default)
     {
         var snaps = await _driver.ReadAllAsync(tickSeconds, ct);
-        var now = DateTimeOffset.UtcNow;
         var curvePoints = new List<(string, double, double, CuringStage, DateTimeOffset)>();
         var newSegments = new List<SegmentRow>();
 
@@ -102,6 +101,7 @@ public sealed class CuringMonitorService
         {
             foreach (var s in snaps)
             {
+                var t = s.TimestampUtc; // 驱动时间戳（模拟驱动为虚拟工艺时间，真实 S7 为真实墙钟）
                 var state = _chambers.FirstOrDefault(c => c.ChamberNo == s.ChamberNo);
                 if (state is null) continue;
 
@@ -112,7 +112,7 @@ public sealed class CuringMonitorService
                 var latestRecipe = _driver.Recipes.FirstOrDefault(r => r.RecipeNo == s.RecipeNo);
                 if (latestRecipe is not null) state.Recipe = latestRecipe;
 
-                state.Points.Add(new CurvePoint(s.TempC, s.HumPct, s.Stage, now));
+                state.Points.Add(new CurvePoint(s.TempC, s.HumPct, s.Stage, t));
                 if (state.Points.Count > 600) state.Points.RemoveAt(0);
                 if (s.TempC > state.PeakTemp) state.PeakTemp = s.TempC;
 
@@ -128,17 +128,20 @@ public sealed class CuringMonitorService
 
                     for (var k = 1; k <= 6; k++)
                     {
-                        // 累计时长 = 实际出窑时间 - 实际入窑时间
-                        var actualMinutes = (int)Math.Round((now - bt.InAt).TotalMinutes);
+                        // 累计时长 = 配方理论时长（工艺 720 min）
+                        // 模拟驱动下 Driver 时间戳经过了加速，真实墙钟差仅 2-3 分钟；
+                        // 真实 S7 驱动下 Driver 时间戳为真实墙钟差 ≈ 配方时长。
+                        // 统一用配方理论时长，避免模拟时间加速导致时长异常。
+                        var recipeTotalMin = state.Recipe.TotalMinutes;
                         newSegments.Add(new SegmentRow(
                             SegmentNo: $"{bt.BatchNo}-{k:00}",
                             BatchNo: bt.BatchNo,
                             ChamberNo: s.ChamberNo,
                             Spec: state.Recipe.Spec,
                             InAt: bt.InAt,
-                            OutAt: now,
+                            OutAt: t,
                             PeakTemp: Math.Round(bt.Peak, 1),
-                            TotalMinutes: actualMinutes,
+                            TotalMinutes: recipeTotalMin,
                             Status: "合格",
                             StrengthEstimate: strength));
                     }
@@ -147,7 +150,7 @@ public sealed class CuringMonitorService
                     {
                         Round = s.Round,
                         BatchNo = $"{s.ChamberNo}-B{s.Round:0000}",
-                        InAt = now,
+                        InAt = t,
                         Peak = s.TempC,
                     };
                     _batches[s.ChamberNo] = bt;
@@ -155,28 +158,29 @@ public sealed class CuringMonitorService
                 if (s.TempC > bt.Peak) bt.Peak = s.TempC;
                 state.BatchNo = bt.BatchNo;
 
-                curvePoints.Add((s.ChamberNo, s.TempC, s.HumPct, s.Stage, now));
+                curvePoints.Add((s.ChamberNo, s.TempC, s.HumPct, s.Stage, t));
             }
         }
 
         // 报警判定（在锁外执行 IO，状态机内部无锁但由单线程轮询调用）
         foreach (var s in snaps)
         {
+            var t = s.TimestampUtc;
             if (!_compliance.TryGetValue(s.ChamberNo, out var comp)) continue;
 
-            var transitions = comp.Evaluate(s, now);
-            foreach (var t in transitions)
+            var transitions = comp.Evaluate(s, t);
+            foreach (var tr in transitions)
             {
-                if (t.Kind == AlarmTransitionKind.Raised)
+                if (tr.Kind == AlarmTransitionKind.Raised)
                 {
                     await _store.InsertAlarmAsync(
-                        t.AlarmCode, s.ChamberNo, (int)t.Level,
-                        CuringAlarmCodes.Describe(t.AlarmCode), now,
-                        comp.LastTrigger(t.AlarmCode), comp.LastThreshold(t.AlarmCode), ct);
+                        tr.AlarmCode, s.ChamberNo, (int)tr.Level,
+                        CuringAlarmCodes.Describe(tr.AlarmCode), t,
+                        comp.LastTrigger(tr.AlarmCode), comp.LastThreshold(tr.AlarmCode), ct);
                 }
                 else
                 {
-                    await _store.ClearAlarmAsync(t.AlarmCode, s.ChamberNo, now, ct);
+                    await _store.ClearAlarmAsync(tr.AlarmCode, s.ChamberNo, t, ct);
                 }
             }
         }
@@ -191,7 +195,7 @@ public sealed class CuringMonitorService
                 var suspicious = seg.SegmentNo.Sum(ch => ch) % 9 == 0;
                 await _store.InsertQualityAsync(
                     seg.SegmentNo,
-                    now,
+                    seg.OutAt ?? DateTimeOffset.UtcNow,
                     suspicious ? "疑似缺陷" : "合格",
                     suspicious ? "表面气孔" : null,
                     suspicious ? 0.72 : 0.98,

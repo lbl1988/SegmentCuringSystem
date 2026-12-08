@@ -4,6 +4,14 @@ namespace HydraulicMonitor.Curing;
 /// 养护窑模拟驱动：模拟 N 个窑，按配方时间轴推进四阶段。
 /// 时间加速（默认 1 秒真实 = 5 分钟工艺），使演示能在几分钟内看到完整养护周期。
 /// 按窑号注入不同"故障画像"，用于演示超温/低湿/升温过快等报警。
+///
+/// 时间戳语义：
+///   - Driver 维护每个窑独立的"虚拟工艺时钟"。
+///   - 每窑有一个"批次起始虚拟时刻"(_roundStartUtc)，Round 切换时强制推进 Recipe.TotalMinutes。
+///   - TimestampUtc = _roundStartUtc + _processMin（批次内进度）。
+///   - 这样业务层 Round 切换时 InAt→OutAt 差值 = 配方理论时长（720 min），
+///     而不是模拟加速后的真实墙钟差（仅 2-3 分钟）。
+///   - 真实 S7 驱动下，InAt/OutAt 为真实墙钟，差值天然就是养护周期长度。
 /// </summary>
 public sealed class CuringSimulationDriver : ICuringDriver
 {
@@ -61,7 +69,8 @@ public sealed class CuringSimulationDriver : ICuringDriver
     {
         private readonly double _timeScale;
         private readonly string? _fault;
-        private double _processMin;
+        private DateTimeOffset _roundStartUtc;  // 当前批次"虚拟入窑时刻"（InAt 应落在这个时间点）
+        private double _processMin;              // 当前批次内已跑工艺分钟数
         private int _round = 1;
         private int _heartbeat;
 
@@ -78,7 +87,16 @@ public sealed class CuringSimulationDriver : ICuringDriver
             Recipe = recipe;
             _timeScale = timeScale;
             _fault = fault;
-            _processMin = recipe.TotalMinutes * offsetRatio;
+
+            // 错峰：让各窑从不同"虚拟入窑时刻"启动
+            // 窑 1 (ratio=0):       Round 1 入窑 = UtcNow
+            // 窑 2 (ratio=0.18):    Round 1 入窑 = UtcNow - 130 min（"虚拟已跑 130 min"）
+            // 所有窑 Round 切换时刻 = _roundStartUtc + Recipe.TotalMinutes
+            // → OutAt - InAt 必然 = 配方理论时长 ✅
+            var utc = DateTimeOffset.UtcNow;
+            var phaseOffsetMin = (recipe.TotalMinutes * offsetRatio) % recipe.TotalMinutes;
+            _roundStartUtc = utc.AddMinutes(-phaseOffsetMin);
+            _processMin = 0;
         }
 
         public string ChamberNo { get; }
@@ -89,14 +107,19 @@ public sealed class CuringSimulationDriver : ICuringDriver
 
         public CuringChamberSnapshot Advance(double tickSeconds)
         {
+            var total = Recipe.TotalMinutes;
             _processMin += tickSeconds * _timeScale / 60.0;
 
-            var total = Recipe.TotalMinutes;
+            // Round 切换：跑完整一个配方周期
             if (_processMin >= total)
             {
-                _processMin %= total;
+                _processMin -= total;
                 _round++;
+                _roundStartUtc = _roundStartUtc.AddMinutes(total);
             }
+
+            // 当前帧虚拟时刻 = 批次起始 + 已跑进度
+            var virtualUtc = _roundStartUtc.AddMinutes(_processMin);
 
             var pre = Spec(CuringStage.PreStop);
             var heat = Spec(CuringStage.Heating);
@@ -210,7 +233,7 @@ public sealed class CuringSimulationDriver : ICuringDriver
                 Heartbeat: _heartbeat,
                 RecipeNo: Recipe.RecipeNo,
                 Round: _round,
-                TimestampUtc: DateTimeOffset.UtcNow);
+                TimestampUtc: virtualUtc);
         }
 
         private CuringStageSpec Spec(CuringStage stage) =>

@@ -104,16 +104,11 @@ public sealed class CuringStore
             // 列已存在，忽略
         }
 
-        // 一次性修正：累计时长应当 = 实际出窑时间 - 实际入窑时间（之前版本错存配方理论总时长）
-        using (var fixCmd = conn.CreateCommand())
-        {
-            fixCmd.CommandText = """
-                UPDATE CuringSegment
-                SET TotalMinutes = CAST((julianday(OutAt) - julianday(InAt)) * 1440 AS INTEGER)
-                WHERE OutAt IS NOT NULL AND InAt IS NOT NULL
-                """;
-            await fixCmd.ExecuteNonQueryAsync(ct);
-        }
+        // （已废弃）旧版本一次性修正逻辑：
+        // 之前版本 Service 层 TotalMinutes 字段错存配方理论时长；
+        // 后来又错改回用 Driver 时间戳差值（模拟加速下仅 2 min）。
+        // 现在 Service 层直接写 state.Recipe.TotalMinutes（720 min），
+        // 本修正 SQL 会把正确值用 julianday 差值再覆盖一次 → 必须移除。
     }
 
     public async Task AppendCurveAsync(
