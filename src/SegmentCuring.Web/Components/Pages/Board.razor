@@ -1,4 +1,4 @@
-@page "/"
+﻿@page "/"
 @page "/board"
 @implements IDisposable
 @inject CuringMonitorService Curing
@@ -7,116 +7,221 @@
 
 <PageTitle>养护指挥大屏 - 管片养护车间</PageTitle>
 
-<div class="board-grid board-dark">
-    <div class="board-cell">
-        <div class="board-title">窑状态阵</div>
-        <div class="lamp-grid">
-            @foreach (var c in _chambers)
-            {
-                <div class="lamp @LampClass(c)">
-                    <div class="lamp-no">@c.ChamberNo</div>
-                    <div class="lamp-stage">@CuringMonitorService.StageName(c.Snapshot.Stage)</div>
-                    <div class="lamp-temp">@c.Snapshot.TempC.ToString("F1")℃</div>
-                </div>
-            }
-        </div>
-    </div>
-
-    <div class="board-cell">
-        <div class="board-title">核心 KPI</div>
-        <div class="kpi-row">
-            <div class="kpi"><div class="kpi-num">@_kpi.ActiveChambers</div><div class="kpi-label">在养窑数</div></div>
-            <div class="kpi"><div class="kpi-num">@_kpi.TodayOutput</div><div class="kpi-label">当日产量(片)</div></div>
-            <div class="kpi"><div class="kpi-num">@(_kpi.PassRate)%</div><div class="kpi-label">合格率</div></div>
-            <div class="kpi"><div class="kpi-num text-danger">@_kpi.ActiveAlarmCount</div><div class="kpi-label">活动报警</div></div>
-        </div>
-    </div>
-
-    <div class="board-cell">
-        <div class="board-title">实时报警</div>
-        <div class="alarm-scroll">
-            @foreach (var a in _alarms.Take(6))
-            {
-                <div class="alarm-item level@(a.Level)">
-                    <span class="alarm-chamber">@a.ChamberNo</span>
-                    <span>@a.Message</span>
-                    <span class="alarm-time">@a.RaisedAt.ToLocalTime().ToString("HH:mm:ss")</span>
-                </div>
-            }
-            @if (_alarms.Count == 0)
-            {
-                <div class="text-muted small">当前无活动报警</div>
-            }
-        </div>
-    </div>
-
-    <div class="board-cell">
-        <div class="board-title">厂区 2D 拓扑</div>
-        <div class="site-map">
-            @foreach (var c in _chambers)
-            {
-                <div class="site-block @LampClass(c)">
-                    <span>@c.ChamberNo</span>
-                    <small>@c.Snapshot.TempC.ToString("F0")℃ / @c.Snapshot.HumPct.ToString("F0")%</small>
-                </div>
-            }
-        </div>
-    </div>
-
-    <div class="board-cell">
-        <div class="board-title">窑 @(_selected?.ChamberNo) 实时曲线</div>
-        @if (_selected is not null)
-        {
-            <SvgCuringChart Points="_selected.Points" />
-        }
-    </div>
-
-    <div class="board-cell">
-        <div class="board-title">能耗与运行</div>
-        <div class="kpi-row">
-            <div class="kpi"><div class="kpi-num">@_kpi.AvgPeakTemp</div><div class="kpi-label">平均峰值温度℃</div></div>
-            <div class="kpi"><div class="kpi-num">@_kpi.TotalSegments</div><div class="kpi-label">累计管片(片)</div></div>
-        </div>
-        <div class="small text-muted mt-2">蒸汽/电耗接入 PLC 后显示（P2）</div>
-    </div>
-
-    <div class="board-cell">
-        <div class="board-title">产量概览</div>
-        <div class="kpi-row">
-            <div class="kpi"><div class="kpi-num">@_kpi.TodayOutput</div><div class="kpi-label">今日出窑</div></div>
-            <div class="kpi"><div class="kpi-num">@(_kpi.TotalSegments - _kpi.TodayOutput)</div><div class="kpi-label">历史累计</div></div>
-        </div>
-    </div>
-
-    <div class="board-cell">
-        <div class="board-title">阶段甘特总览</div>
-        @foreach (var c in _chambers.Take(5))
-        {
-            <div class="gantt-row">
-                <span class="gantt-no">@c.ChamberNo</span>
-                <div class="gantt-track">
-                    @foreach (var p in c.Progress)
-                    {
-                        <div class="gantt-seg @(p.Done ? "done" : p.Current ? "current" : "")"
-                             title="@p.StageName @p.ElapsedMin/@p.PlannedMin min"
-                             style="flex:@p.PlannedMin">
-                            @if (p.PlannedMin >= 120)
-                            {
-                                <span>@p.StageName</span>
-                            }
-                        </div>
-                    }
-                </div>
+<div class="board-dark">
+    <div class="board-grid">
+        @* ===== 1. 核心 KPI（跨两列突出） ===== *@
+        <div class="board-cell" style="grid-column: span 2;">
+            <div class="board-title">核心 KPI</div>
+            <div class="kpi-row" style="justify-content:flex-start; gap:28px;">
+                <div class="kpi"><div class="kpi-num" style="color:#60a5fa;">@_kpi.ActiveChambers</div><div class="kpi-label">在养窑数</div></div>
+                <div class="kpi"><div class="kpi-num text-success">@_kpi.TodayOutput</div><div class="kpi-label">当日产量(片)</div></div>
+                <div class="kpi"><div class="kpi-num">@(_kpi.PassRate)%</div><div class="kpi-label">合格率</div></div>
+                <div class="kpi"><div class="kpi-num text-danger">@_kpi.ActiveAlarmCount</div><div class="kpi-label">活动报警</div></div>
+                <div class="kpi"><div class="kpi-num" style="color:#fb923c;">@_kpi.AvgPeakTemp</div><div class="kpi-label">平均峰值℃</div></div>
+                <div class="kpi"><div class="kpi-num" style="color:#22d3ee;">@_kpi.TotalSegments</div><div class="kpi-label">累计管片(片)</div></div>
             </div>
-        }
-    </div>
+        </div>
 
-    <div class="board-cell">
-        <div class="board-title">系统状态</div>
-        <div class="small">
-            <div>采集周期：2s（时间加速 x300）</div>
-            <div>数据更新：@_lastUpdate</div>
-            <div>当前用户：@Session.Current?.DisplayName</div>
+        @* ===== 2. 窑状态灯阵 ===== *@
+        <div class="board-cell">
+            <div class="board-title">窑状态阵</div>
+            <div class="lamp-grid">
+                @foreach (var c in _chambers)
+                {
+                    <div class="lamp @LampClass(c)">
+                        <div class="lamp-no">@c.ChamberNo</div>
+                        <div class="lamp-stage">@CuringMonitorService.StageName(c.Snapshot.Stage)</div>
+                        <div class="lamp-temp">@c.Snapshot.TempC.ToString("F1")℃</div>
+                        <span class="compliance-pill @ComplianceClass(c)" style="margin-top:4px;">@ComplianceText(c)</span>
+                    </div>
+                }
+            </div>
+        </div>
+
+        @* ===== 3. P3 成熟度进度环 + 强度推定（增强） ===== *@
+        <div class="board-cell">
+            <div class="board-title">智能养护（P3）：成熟度 & 强度推定</div>
+            @if (_selected is not null)
+            {
+                <div style="display:flex; gap:14px; align-items:center;">
+                    <div class="maturity-ring">
+                        <svg width="100" height="100">
+                            <circle cx="50" cy="50" r="42" stroke="#1e3a5f" stroke-width="8" fill="none"/>
+                            <circle cx="50" cy="50" r="42" stroke="#22c55e" stroke-width="8" fill="none"
+                                    stroke-dasharray="264" stroke-dashoffset="@RingOffset(_selected)"
+                                    stroke-linecap="round"
+                                    style="transition: stroke-dashoffset 1s ease;"/>
+                        </svg>
+                        <div class="maturity-ring-center">
+                            <div class="ring-pct">@StageProgressPct(_selected)%</div>
+                            <div class="ring-label">阶段进度</div>
+                        </div>
+                    </div>
+                    <div style="flex:1;">
+                        <div class="strength-card">
+                            <div style="font-size:.8rem; color:#94a3b8; margin-bottom:4px;">
+                                @_selected.ChamberNo · @_selected.Recipe.Name
+                            </div>
+                            <div style="display:flex; align-items:baseline; gap:6px;">
+                                <span style="font-size:1.6rem; font-weight:700; color:#22c55e;">@EstimatedStrength(_selected) MPa</span>
+                                <span style="font-size:.75rem; color:#94a3b8;">（设计 60 MPa）</span>
+                            </div>
+                            <div class="strength-bar" style="margin-top:8px;">
+                                <div class="strength-bar-fill" style="width:@(Math.Clamp(EstimatedStrength(_selected) * 100.0 / 60.0, 0, 100))%;"></div>
+                                <div class="strength-bar-target" style="left:100%;"></div>
+                            </div>
+                            <div style="font-size:.72rem; color:#94a3b8; margin-top:5px;">
+                                Nurse-Saul 成熟度法 · 等效龄期 @EquivalentAgeHours(_selected).ToString("F1") h
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="batch-info" style="margin-top:10px;">
+                    批次自动轮转：系统按 @(_chambers.Count) 台窑错峰 18% 错开投料，当前批次 @_selected.BatchNo · 剩余 @_selected.RemainingMin min 出窑。
+                    出窑时自动生成管片档案并触发 AI 视觉检测 → 质检复核闭环。
+                </div>
+            }
+        </div>
+
+        @* ===== 4. 厂区 2D 拓扑（增强 SVG 车间布局） ===== *@
+        <div class="board-cell" style="grid-column: span 2;">
+            <div class="board-title">厂区 2D 拓扑 · 养护窑布置图</div>
+            <div class="factory-svg-container">
+                <svg viewBox="0 0 900 180" preserveAspectRatio="xMidYMid meet" style="width:100%; height:160px;">
+                    <!-- 车间地面 -->
+                    <rect x="10" y="10" width="880" height="160" fill="#0f1c33" stroke="#1e3a5f" stroke-width="1" rx="6"/>
+                    <!-- 养护窑槽位 -->
+                    @foreach (var (c, idx) in _chambers.Select((c, i) => (c, i)))
+                    {
+                        var x = 40 + idx * 168;
+                        var fill = LampClass(c) switch {
+                            "lamp-green" => "#064e3b",
+                            "lamp-red" => "#7f1d1d",
+                            "lamp-yellow" => "#78350f",
+                            _ => "#1e3a5f"
+                        };
+                        var stroke = LampClass(c) switch {
+                            "lamp-green" => "#22c55e",
+                            "lamp-red" => "#ef4444",
+                            "lamp-yellow" => "#eab308",
+                            _ => "#64748b"
+                        };
+                        var progressPct = StageProgressPct(c);
+                        <g>
+                            <!-- 窑外框 -->
+                            <rect x="@x" y="30" width="150" height="130" fill="@fill" stroke="@stroke" stroke-width="@(c.HasActiveAlarm ? 2.5 : 1.5)" rx="4"/>
+                            <!-- 窑号 -->
+                            <text x="@(x+14)" y="54" fill="#e2e8f0" font-size="16" font-weight="700">@c.ChamberNo</text>
+                            <!-- 阶段徽章 -->
+                            <rect x="@(x+88)" y="38" width="52" height="18" rx="9" fill="@StageBadgeFill(c.Snapshot.Stage)"/>
+                            <text x="@(x+93)" y="51" fill="#fff" font-size="10" font-weight="600">@CuringMonitorService.StageName(c.Snapshot.Stage)</text>
+                            <!-- 温度/湿度 -->
+                            <text x="@(x+14)" y="78" fill="#fb923c" font-size="18" font-weight="700">@c.Snapshot.TempC.ToString("F1")</text>
+                            <text x="@(x+14)" y="95" fill="#94a3b8" font-size="10">℃ / @c.Snapshot.HumPct.ToString("F0")%RH</text>
+                            <!-- 进度条 -->
+                            <rect x="@(x+14)" y="108" width="122" height="10" fill="#0a1428" rx="3"/>
+                            <rect x="@(x+14)" y="108" width="@(122 * progressPct / 100.0)" height="10" fill="@stroke" rx="3"/>
+                            <!-- 批次 + 剩余 -->
+                            <text x="@(x+14)" y="136" fill="#94a3b8" font-size="9">批次 @c.BatchNo</text>
+                            <text x="@(x+14)" y="152" fill="#94a3b8" font-size="9">剩余 @c.RemainingMin min</text>
+                            <!-- 报警闪烁点 -->
+                            @if (c.HasActiveAlarm)
+                            {
+                                <circle cx="@(x+140)" cy="34" r="5" fill="#ef4444">
+                                    <animate attributeName="opacity" values="1;0.2;1" dur="1.2s" repeatCount="indefinite"/>
+                                </circle>
+                            }
+                        </g>
+                    }
+                </svg>
+            </div>
+        </div>
+
+        @* ===== 5. 实时曲线 ===== *@
+        <div class="board-cell">
+            <div class="board-title">窑 @(_selected?.ChamberNo) 实时曲线</div>
+            @if (_selected is not null)
+            {
+                <SvgCuringChart Points="_selected.Points" />
+            }
+        </div>
+
+        @* ===== 6. AI 质检流程（P3） ===== *@
+        <div class="board-cell">
+            <div class="board-title">AI 质检流程（P3 智能化）</div>
+            <div class="ai-pipeline" style="flex-wrap:wrap;">
+                <span class="ai-pipeline-node">出窑</span>
+                <span class="ai-pipeline-arrow">›</span>
+                <span class="ai-pipeline-node">视觉检测</span>
+                <span class="ai-pipeline-arrow">›</span>
+                <span class="ai-pipeline-node active">AI 判定</span>
+                <span class="ai-pipeline-arrow">›</span>
+                <span class="ai-pipeline-node">人工复核</span>
+                <span class="ai-pipeline-arrow">›</span>
+                <span class="ai-pipeline-node">放行/返工</span>
+            </div>
+            <div style="font-size:.78rem; color:#94a3b8; margin-top:8px; line-height:1.6;">
+                <div>• AI 模型通过 <code>POST /api/curing/quality</code> 上报置信度与缺陷类型</div>
+                <div>• 质检员在 <a href="/curing-quality" style="color:#60a5fa;">质检复核</a> 页放行或退回</div>
+                <div>• 当前通过率 <b style="color:#22c55e;">@(_kpi.PassRate)%</b> · 活动报警 <b style="color:#ef4444;">@_kpi.ActiveAlarmCount</b></div>
+            </div>
+        </div>
+
+        @* ===== 7. 实时报警 ===== *@
+        <div class="board-cell">
+            <div class="board-title">实时报警</div>
+            <div class="alarm-scroll">
+                @foreach (var a in _alarms.Take(6))
+                {
+                    <div class="alarm-item level@(a.Level)">
+                        <span class="alarm-chamber">@a.ChamberNo</span>
+                        <span>@a.Message</span>
+                        <span class="alarm-time">@a.RaisedAt.ToLocalTime().ToString("HH:mm:ss")</span>
+                    </div>
+                }
+                @if (_alarms.Count == 0)
+                {
+                    <div class="text-muted small">当前无活动报警 ✓</div>
+                }
+            </div>
+        </div>
+
+        @* ===== 8. 阶段甘特总览 ===== *@
+        <div class="board-cell">
+            <div class="board-title">阶段甘特总览</div>
+            @foreach (var c in _chambers.Take(5))
+            {
+                <div class="gantt-row">
+                    <span class="gantt-no">@c.ChamberNo</span>
+                    <div class="gantt-track">
+                        @foreach (var p in c.Progress)
+                        {
+                            <div class="gantt-seg @(p.Done ? "done" : p.Current ? "current" : "")"
+                                 title="@p.StageName @p.ElapsedMin/@p.PlannedMin min"
+                                 style="flex:@p.PlannedMin">
+                                @if (p.PlannedMin >= 120)
+                                {
+                                    <span>@p.StageName</span>
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+
+        @* ===== 9. 系统状态 ===== *@
+        <div class="board-cell">
+            <div class="board-title">系统状态</div>
+            <div class="small" style="color:#94a3b8; line-height:1.8;">
+                <div>采集周期：2s · 时间加速 x300</div>
+                <div>数据更新：@_lastUpdate</div>
+                <div>当前用户：@Session.Current?.DisplayName</div>
+                <div>驱动：@(_kpi.ActiveChambers > 0 ? "CuringSimulationDriver" : "—")</div>
+                <div><a href="/chambers" style="color:#60a5fa;">› 进入窑区监控</a></div>
+                <div><a href="/segments" style="color:#60a5fa;">› 管片追溯</a></div>
+                <div><a href="/curing-quality" style="color:#60a5fa;">› 质检复核</a></div>
+            </div>
         </div>
     </div>
 </div>
@@ -147,7 +252,6 @@
             while (await _timer!.WaitForNextTickAsync(ct))
             {
                 await Refresh();
-                // 每 3 帧（约 6 秒）轮播一次选中窑
                 _tick++;
                 if (_tick % 3 == 0 && _chambers.Count > 0)
                 {
@@ -186,6 +290,63 @@
             CuringStage.Holding => "lamp-green",
             _ => "lamp-yellow",
         };
+    }
+
+    private static string StageBadgeFill(CuringStage s) => s switch
+    {
+        CuringStage.PreStop => "#374151",
+        CuringStage.Heating => "#c2410c",
+        CuringStage.Holding => "#047857",
+        CuringStage.Cooling => "#1d4ed8",
+        _ => "#1e40af",
+    };
+
+    private static int StageProgressPct(CuringChamberState c)
+    {
+        if (c.Snapshot.StagePlannedMin <= 0) return 100;
+        return Math.Clamp(c.Snapshot.StageElapsedMin * 100 / c.Snapshot.StagePlannedMin, 0, 100);
+    }
+
+    private static double RingOffset(CuringChamberState c)
+    {
+        var total = 264.0;
+        var pct = StageProgressPct(c) / 100.0;
+        return total * (1 - pct);
+    }
+
+    private static double EquivalentAgeHours(CuringChamberState c)
+        => StrengthEstimator.EquivalentAgeFromRecipe(c.Recipe);
+
+    private static double EstimatedStrength(CuringChamberState c)
+    {
+        var te = EquivalentAgeHours(c);
+        if (te <= 1) return 0;
+        return StrengthEstimator.EstimateMpa(te);
+    }
+
+    private static string ComplianceClass(CuringChamberState c)
+    {
+        if (c.HasActiveAlarm) return "compliance-fail";
+        // 按配方当前阶段目标温度对比
+        var target = CurrentStageTargetTemp(c);
+        if (target <= 0) return "compliance-good";
+        var delta = Math.Abs(c.Snapshot.TempC - target);
+        return delta <= 3 ? "compliance-good" : delta <= 6 ? "compliance-warn" : "compliance-fail";
+    }
+
+    private static string ComplianceText(CuringChamberState c)
+    {
+        if (c.HasActiveAlarm) return "故障";
+        var target = CurrentStageTargetTemp(c);
+        if (target <= 0) return "就绪";
+        var delta = Math.Abs(c.Snapshot.TempC - target);
+        return delta <= 3 ? "合规" : delta <= 6 ? "偏离" : "超限";
+    }
+
+    private static double CurrentStageTargetTemp(CuringChamberState c)
+    {
+        var spec = c.Recipe.Stages.FirstOrDefault(s => s.Stage == c.Snapshot.Stage);
+        return spec?.TargetTempC ?? 0;
     }
 
     public void Dispose()
