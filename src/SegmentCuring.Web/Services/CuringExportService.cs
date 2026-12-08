@@ -6,6 +6,52 @@ namespace HydraulicMonitor.Web.Services;
 /// <summary>养护报表导出（Excel）：管片档案 + 报警记录。</summary>
 public sealed class CuringExportService
 {
+    /// <summary>管片追溯页导出：列结构与页面表格一致，直接返回 xlsx 字节。</summary>
+    public byte[] BuildSegmentsWorkbook(IReadOnlyList<SegmentRow> segments)
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("管片档案");
+
+        string[] headers =
+        {
+            "管片编号", "批次", "养护窑", "规格", "入窑时间",
+            "出窑时间", "累计时长(min)", "峰值温度(℃)", "推定强度(MPa)", "状态",
+        };
+        for (var c = 0; c < headers.Length; c++)
+        {
+            ws.Cell(1, c + 1).Value = headers[c];
+        }
+
+        var header = ws.Range(1, 1, 1, headers.Length);
+        header.Style.Font.Bold = true;
+        header.Style.Fill.BackgroundColor = XLColor.FromHtml("#0F1C33");
+        header.Style.Font.FontColor = XLColor.FromHtml("#60A5FA");
+
+        var r = 2;
+        foreach (var s in segments)
+        {
+            ws.Cell(r, 1).Value = s.SegmentNo;
+            ws.Cell(r, 2).Value = s.BatchNo;
+            ws.Cell(r, 3).Value = s.ChamberNo;
+            ws.Cell(r, 4).Value = s.Spec;
+            ws.Cell(r, 5).Value = s.InAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
+            ws.Cell(r, 6).Value = s.OutAt?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? "";
+            if (s.TotalMinutes is { } tm) ws.Cell(r, 7).Value = tm;
+            if (s.PeakTemp is { } pk) ws.Cell(r, 8).Value = pk;
+            if (s.StrengthEstimate is { } st) ws.Cell(r, 9).Value = st;
+            ws.Cell(r, 10).Value = s.Status;
+            r++;
+        }
+
+        ws.SheetView.FreezeRows(1);
+        if (r > 2) ws.Range(1, 1, r - 1, headers.Length).SetAutoFilter();
+        ws.Columns().AdjustToContents();
+
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return ms.ToArray();
+    }
+
     public string ExportReport(
         IReadOnlyList<SegmentRow> segments,
         IReadOnlyList<CuringAlarmRow> alarms,

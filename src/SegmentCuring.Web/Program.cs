@@ -245,6 +245,17 @@ app.MapGet("/health", (CuringMonitorService s) => Results.Ok(new
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 
+// 管片追溯页导出：浏览器直接下载，走 Cookie 认证（不经过 /exports 的 X-Api-Key 通道）
+app.MapGet("/segments/export", async (CuringStore store, CuringExportService export) =>
+{
+    // 与页面列结构一致；上限 10 万条，避免异常数据量拖垮内存
+    var rows = await store.QuerySegmentsAsync(100000);
+    var bytes = export.BuildSegmentsWorkbook(rows);
+    var fileName = $"管片档案_{DateTime.Now:yyyyMMdd_HHmmss}.xlsx";
+    return Results.File(bytes,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", fileName);
+}).RequireAuthorization();
+
 // 导出文件下载（仅限导出目录内文件，防目录穿越）
 app.MapGet("/exports/{file}", (string file) =>
 {

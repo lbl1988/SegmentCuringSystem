@@ -12,6 +12,7 @@
                @bind="_keyword" @bind:event="oninput" />
         <button class="btn btn-primary" @onclick="Search">查询</button>
         <button class="btn btn-outline-secondary" @onclick="LoadAll">刷新列表</button>
+        <a class="btn btn-outline-success" href="/segments/export" download>导出 Excel</a>
     </div>
 
     @if (!string.IsNullOrEmpty(_message))
