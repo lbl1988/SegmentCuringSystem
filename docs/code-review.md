@@ -165,6 +165,7 @@
 
 本轮已按上述顺序完成修复，`dotnet build SegmentCuring.sln -c Release` 为 0 警告 0 错误，
 新增 `tests/SegmentCuring.Tests`（xunit）8 个用例全部通过。
+P2-6（会话持久化）与 P2-10（死代码清理）已在后续补充提交中完成，全部 23 项均已闭环。
 
 | 编号 | 状态 | 修复要点 |
 |---|---|---|
@@ -185,11 +186,11 @@
 | P2-3 | ✅ | 阻止自我降级；禁用/删除/降级最后一名启用管理员被拒绝；密码策略 ≥8 位且含字母数字 |
 | P2-4 | ✅ | 锁定提示改用 `TotalMinutes` 向上取整 |
 | P2-5 | ✅ | 用户管理页标题改为“管片养护系统” |
-| P2-6 | ⏳ 遗留 | 会话持久化需引入 Cookie 认证，改动面较大，本轮未实施 |
+| P2-6 | ✅ | 会话票据经数据保护加密后持久化到浏览器本地存储（`ProtectedLocalStorage`），刷新/重开浏览器保持登录；12 小时过期，注销时清除。已用浏览器实测登录后 F5 仍保持登录 |
 | P2-7 | ✅ | 移除 `CreateReader` 的 `ConcurrentBag` 登记 |
 | P2-8 | ✅ | 当日目标按实际窑数×2 批×6 片计算；修正“平均峰值 55±3”文案；累计管片图改用近 7 天真实完工数；KPI 缓存 5 秒 |
 | P2-9 | ✅ | 曲线横轴按实际点数缩放 |
-| P2-10 | ◐ 部分 | 已移除 `LiveCharts(WPF)`、`CommunityToolkit` 无用版本；死代码源文件删除需单独确认后执行（避免不可逆删除） |
+| P2-10 | ✅ | 已删除 3 个 `Class1.cs`、液压侧 `MonitorService/PlcPollingService/ThresholdWriteService/ArchiveService/RetentionService/ExportService/AlarmPersistenceHandler/ThresholdValidationService`、`SqliteAlarmRepository/SqliteRealTimeDataRepository/SqliteArchiveStore`、`IPlcDriver`；移除 `LiveCharts(WPF)`、`CommunityToolkit` 无用包版本 |
 | P2-11 | ✅ | README 与 launchSettings 统一为 12 窑、S7-1200 默认、8090 端口、API limit、`Api:Key` |
 | P2-12 | ✅ | `/health` 增加 driver/lastPollUtc/stale；新增 xunit 测试项目并加入解决方案 |
 

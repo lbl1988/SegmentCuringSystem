@@ -2,6 +2,7 @@
 @inject AuthService Auth
 @inject WebSession Session
 @inject NavigationManager Nav
+@inject Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage.ProtectedLocalStorage Storage
 
 <PageTitle>登录 - 管片养护监控系统</PageTitle>
 
@@ -81,6 +82,15 @@
             if (result.Succeeded)
             {
                 Session.SignIn(result.Session!);
+                // 持久化加密会话票据：刷新页面或重开浏览器后仍保持登录。
+                try
+                {
+                    await Storage.SetAsync("curing.session", result.Session!);
+                }
+                catch
+                {
+                    // 浏览器存储不可用时仅本次 Circuit 有效
+                }
                 Nav.NavigateTo("/");
                 return;
             }

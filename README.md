@@ -86,8 +86,8 @@ SegmentCuring.sln
 src/
 ├─ HydraulicMonitor.Domain       # 报警引擎 / 状态机 / 规则集
 ├─ HydraulicMonitor.Contracts    # 用户 / 审计 / PLC 接口契约
-├─ HydraulicMonitor.Application   # 认证 / Serilog / 导出服务
-├─ HydraulicMonitor.Infrastructure# SQLite / Dapper 仓储实现
+├─ HydraulicMonitor.Application   # 认证 / 密码校验 / 会话
+├─ HydraulicMonitor.Infrastructure# SQLite 连接 / 用户与审计仓储
 ├─ HydraulicMonitor.Curing        # ★ 养护核心业务域
 │   ├─ ICuringDriver.cs          # 驱动抽象（模拟 / S7 可切换）
 │   ├─ CuringSimulationDriver.cs # 12 窑时间加速 x300 错峰模拟

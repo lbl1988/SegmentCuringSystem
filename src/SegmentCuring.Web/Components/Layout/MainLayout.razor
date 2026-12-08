@@ -2,6 +2,7 @@
 @implements IDisposable
 @inject WebSession Session
 @inject NavigationManager Nav
+@inject Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage.ProtectedLocalStorage Storage
 
 <header class="topbar">
     <span class="brand">管片养护监控</span>
@@ -28,7 +29,14 @@
 </header>
 
 <main class="content">
-    @Body
+    @if (!_restoreAttempted && !Session.IsAuthenticated)
+    {
+        <div class="text-muted p-3">正在恢复登录状态…</div>
+    }
+    else
+    {
+        @Body
+    }
 </main>
 
 <div id="blazor-error-ui" data-nosnippet>
@@ -37,18 +45,61 @@
 </div>
 
 @code {
+    private const string SessionKey = "curing.session";
+    private bool _restoreAttempted;
+
     protected override void OnInitialized()
     {
         Session.Changed += OnSessionChanged;
-        RedirectIfAnonymous();
     }
 
-    protected override void OnParametersSet() => RedirectIfAnonymous();
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+
+        // 刷新页面后 Circuit 重建，从浏览器本地存储恢复加密的会话票据。
+        if (!Session.IsAuthenticated)
+        {
+            try
+            {
+                var stored = await Storage.GetAsync<UserSession>(SessionKey);
+                if (stored.Success && stored.Value is { } restored &&
+                    DateTimeOffset.UtcNow - restored.LoginAtUtc <= WebSession.MaxSessionAge)
+                {
+                    Session.SignIn(restored);
+                }
+                else if (stored.Success)
+                {
+                    await Storage.DeleteAsync(SessionKey);
+                }
+            }
+            catch
+            {
+                // 浏览器存储不可用时按未登录处理
+            }
+        }
+
+        _restoreAttempted = true;
+        RedirectIfAnonymous();
+        StateHasChanged();
+    }
+
+    protected override void OnParametersSet()
+    {
+        // 首次渲染完成前不跳转，避免恢复会话前被误判为匿名。
+        if (_restoreAttempted) RedirectIfAnonymous();
+    }
 
     private void RedirectIfAnonymous()
     {
         var relative = Nav.ToBaseRelativePath(Nav.Uri);
-        if (!Session.IsAuthenticated && !relative.StartsWith("login", StringComparison.OrdinalIgnoreCase))
+        var onLoginPage = relative.StartsWith("login", StringComparison.OrdinalIgnoreCase);
+
+        if (Session.IsAuthenticated && onLoginPage)
+        {
+            Nav.NavigateTo("/");
+        }
+        else if (!Session.IsAuthenticated && !onLoginPage)
         {
             Nav.NavigateTo("/login");
         }
@@ -56,8 +107,16 @@
 
     private void OnSessionChanged() => _ = InvokeAsync(StateHasChanged);
 
-    private void Logout()
+    private async Task Logout()
     {
+        try
+        {
+            await Storage.DeleteAsync(SessionKey);
+        }
+        catch
+        {
+            // 忽略浏览器存储删除失败
+        }
         Session.SignOut();
         Nav.NavigateTo("/login");
     }

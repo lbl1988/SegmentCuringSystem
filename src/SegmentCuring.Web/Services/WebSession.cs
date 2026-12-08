@@ -8,6 +8,9 @@ namespace HydraulicMonitor.Web.Services;
 /// </summary>
 public sealed class WebSession
 {
+    /// <summary>持久化会话的最长有效期；超过后需重新登录。</summary>
+    public static readonly TimeSpan MaxSessionAge = TimeSpan.FromHours(12);
+
     public UserSession? Current { get; private set; }
     public bool IsAuthenticated => Current is not null;
 
