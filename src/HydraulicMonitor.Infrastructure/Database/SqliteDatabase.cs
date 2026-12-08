@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Data;
 using Dapper;
 using Microsoft.Data.Sqlite;
@@ -22,7 +21,7 @@ public sealed class SqliteDatabase : IAsyncDisposable
     private readonly bool _isInMemory;
     private readonly string _connectionString;
     private readonly Lazy<SqliteConnection> _writer;
-    private readonly ConcurrentBag<SqliteConnection> _readers = new();
+    private readonly SemaphoreSlim _writeLock = new(1, 1);
     private readonly object _initLock = new();
     private volatile bool _initialized;
     private bool _disposed;
@@ -69,7 +68,6 @@ public sealed class SqliteDatabase : IAsyncDisposable
         var conn = new SqliteConnection(_connectionString);
         conn.Open();
         ConfigureReaderPragma(conn, _isInMemory);
-        _readers.Add(conn);
         return conn;
     }
 
@@ -95,17 +93,26 @@ public sealed class SqliteDatabase : IAsyncDisposable
     {
         await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
 
-        using var tx = WriterConnection.BeginTransaction(IsolationLevel.ReadCommitted);
+        // 单写连接必须串行：登录、审计、用户管理来自不同 Blazor Circuit 的线程池线程。
+        await _writeLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var result = await action(WriterConnection, tx, cancellationToken).ConfigureAwait(false);
-            tx.Commit();
-            return result;
+            using var tx = WriterConnection.BeginTransaction(IsolationLevel.ReadCommitted);
+            try
+            {
+                var result = await action(WriterConnection, tx, cancellationToken).ConfigureAwait(false);
+                tx.Commit();
+                return result;
+            }
+            catch
+            {
+                try { tx.Rollback(); } catch { }
+                throw;
+            }
         }
-        catch
+        finally
         {
-            try { tx.Rollback(); } catch { }
-            throw;
+            _writeLock.Release();
         }
     }
 
@@ -124,12 +131,6 @@ public sealed class SqliteDatabase : IAsyncDisposable
     {
         if (_disposed) return ValueTask.CompletedTask;
         _disposed = true;
-
-        foreach (var reader in _readers)
-        {
-            try { reader.Dispose(); } catch { }
-        }
-        _readers.Clear();
 
         if (_writer.IsValueCreated)
         {

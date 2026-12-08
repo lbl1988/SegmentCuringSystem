@@ -98,7 +98,7 @@
                         </svg>
                     </div>
                     <div class="kpi-num" style="color:#fb923c;">@_kpi.AvgPeakTemp<span class="kpi-unit">℃</span></div>
-                    <div class="kpi-label">平均峰值（目标 60±3）</div>
+                    <div class="kpi-label">平均峰值（目标 55±3）</div>
                 </div>
 
                 @* KPI-6 累计管片 · 迷你面积（时间序列趋势型） *@
@@ -325,9 +325,9 @@
             <div class="board-title">系统状态</div>
             <div class="small" style="color:#94a3b8; line-height:1.8;">
                 <div>采集周期：2s · 时间加速 x300</div>
-                <div>数据更新：@_lastUpdate</div>
+                <div>数据更新：@_lastUpdate @(Curing.IsStale ? "（数据已过期）" : "")</div>
                 <div>当前用户：@Session.Current?.DisplayName</div>
-                <div>驱动：@(_kpi.ActiveChambers > 0 ? "CuringSimulationDriver" : "—")</div>
+                <div>驱动：@Curing.DriverName · 最近成功采集：@(Curing.LastSuccessUtc?.ToLocalTime().ToString("HH:mm:ss") ?? "—")</div>
                 <div><a href="/chambers" style="color:#60a5fa;">› 进入窑区监控</a></div>
                 <div><a href="/segments" style="color:#60a5fa;">› 管片追溯</a></div>
                 <div><a href="/curing-quality" style="color:#60a5fa;">› 质检复核</a></div>
@@ -393,6 +393,7 @@
 
     private static string LampClass(CuringChamberState c)
     {
+        if (!c.Online) return "lamp-gray";
         if (c.HasActiveAlarm) return "lamp-red";
         return c.Snapshot.Stage switch
         {
@@ -446,6 +447,7 @@
 
     private static string ComplianceText(CuringChamberState c)
     {
+        if (!c.Online) return "离线";
         if (c.HasActiveAlarm) return "故障";
         var target = CurrentStageTargetTemp(c);
         if (target <= 0) return "就绪";
@@ -471,9 +473,10 @@
         return $"{filled:F1} {full:F1}";
     }
 
-    private const int DailyTargetSegments = 120; // 12 窑 × 2 批/天 × 5 片
+    /// <summary>当日目标：实际窑数 × 2 批/天 × 6 片/批（不再写死 5 片/批）。</summary>
+    private int DailyTargetSegments => Math.Max(1, _chambers.Count * 2 * 6);
 
-    private double TargetBarH() => Math.Clamp(60.0 * DailyTargetSegments / Math.Max(1, DailyTargetSegments), 10, 60);
+    private double TargetBarH() => 60;
     private double ActualBarH() => Math.Clamp(60.0 * _kpi.TodayOutput / Math.Max(1, DailyTargetSegments * 1.3), 2, 60);
 
     /// <summary>Gauge 0-100% 映射到 3/4 圆。0%=左底，100%=右底，50%=顶端。</summary>
@@ -512,41 +515,39 @@
         return (40 + r * Math.Cos(rad), 40 + r * Math.Sin(rad));
     }
 
-    /// <summary>累计管片迷你面积图：按批次序号生成上升累计点。</summary>
+    /// <summary>累计管片迷你面积图：使用最近 7 天真实完工数累加（KPI 缓存，5 秒一次查询）。</summary>
     private (string AreaPath, string LinePath, double LastX, double LastY) CumulativeAreaPoints()
     {
-        var batchNos = _chambers
-            .Select(c => c.BatchNo)
-            .Where(b => !string.IsNullOrEmpty(b))
-            .Distinct()
-            .OrderBy(b => b)
-            .Take(6)
-            .ToList();
-
-        if (batchNos.Count == 0)
+        var daily = _kpi.DailyOutput;
+        if (daily is null || daily.Count == 0)
         {
             return ("8,70 72,70", "", 72, 70);
         }
 
-        var perBatch = 6; // 每批 6 片
-        var n = batchNos.Count;
+        var n = daily.Count;
         var plotLeft = 8.0;
         var plotRight = 72.0;
         var plotBottom = 70.0;
         var plotTop = 12.0;
         var plotH = plotBottom - plotTop;
-        var cumulative = n * perBatch;
-        var maxV = Math.Max(cumulative, 1);
+
+        var cumulative = new double[n];
+        var sum = 0;
+        for (var i = 0; i < n; i++)
+        {
+            sum += daily[i];
+            cumulative[i] = sum;
+        }
+        var maxV = Math.Max(sum, 1);
 
         var areaPts = new List<string> { $"{plotLeft:F1},{plotBottom:F1}" };
         var linePts = new List<string>();
         double lastX = plotLeft, lastY = plotBottom;
 
-        for (int i = 0; i < n; i++)
+        for (var i = 0; i < n; i++)
         {
-            var x = plotLeft + (plotRight - plotLeft) * (i + 1) / n;
-            var cum = (i + 1) * perBatch;
-            var y = plotBottom - plotH * cum / maxV;
+            var x = n == 1 ? plotRight : plotLeft + (plotRight - plotLeft) * i / (n - 1);
+            var y = plotBottom - plotH * cumulative[i] / maxV;
             areaPts.Add($"{x:F1},{y:F1}");
             linePts.Add($"{x:F1},{y:F1}");
             lastX = x;

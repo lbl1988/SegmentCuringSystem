@@ -86,6 +86,16 @@ public sealed record CuringAlarmRow(
     double? TriggerValue,
     double? Threshold);
 
+/// <summary>养护批次（持久化，批次号全局单调递增，避免重启后覆盖历史）。</summary>
+public sealed record CuringBatchRow(
+    string BatchNo,
+    string ChamberNo,
+    int RoundNo,
+    string RecipeNo,
+    DateTimeOffset StartedAt,
+    DateTimeOffset? EndedAt,
+    double? PeakTemp);
+
 /// <summary>单片管片追溯档案。</summary>
 public sealed record SegmentRow(
     string SegmentNo,
@@ -111,31 +121,87 @@ public sealed record QualityInspectionRow(
     DateTimeOffset? ReviewedAt,
     string? ReviewResult);
 
-/// <summary>单窑运行状态（服务内存态，供页面实时读取）。</summary>
+/// <summary>
+/// 单窑运行状态（服务内存态，供页面实时读取）。
+/// Points / ActiveAlarms 由采集线程写、UI 线程读，必须通过方法访问并返回快照，
+/// 避免跨线程枚举时出现 "Collection was modified"。
+/// </summary>
 public sealed class CuringChamberState
 {
+    private readonly object _pointsLock = new();
+    private readonly object _alarmsLock = new();
+    private readonly List<CurvePoint> _points = new();
+    private readonly List<CuringAlarmRow> _activeAlarms = new();
+
     public required string ChamberNo { get; init; }
     public required string Name { get; init; }
     public CuringRecipe Recipe { get; set; } = CuringRecipe.CreateDefault();
 
     public CuringChamberSnapshot Snapshot { get; set; } = null!;
-    public List<CurvePoint> Points { get; } = new();
-    public List<CuringStageProgress> Progress { get; set; } = new();
-    public List<CuringAlarmRow> ActiveAlarms { get; } = new();
+    public CuringStageProgress[] Progress { get; set; } = Array.Empty<CuringStageProgress>();
+
+    /// <summary>曲线点快照（线程安全，返回副本）。</summary>
+    public IReadOnlyList<CurvePoint> Points
+    {
+        get { lock (_pointsLock) return _points.ToArray(); }
+    }
+
+    public int PointCount
+    {
+        get { lock (_pointsLock) return _points.Count; }
+    }
+
+    /// <summary>活动报警快照（线程安全，返回副本）。</summary>
+    public IReadOnlyList<CuringAlarmRow> ActiveAlarms
+    {
+        get { lock (_alarmsLock) return _activeAlarms.ToArray(); }
+    }
 
     public string BatchNo { get; set; } = "";
     public int RemainingMin { get; set; }
     public bool Online { get; set; } = true;
     public double PeakTemp { get; set; }
 
-    public bool HasActiveAlarm => ActiveAlarms.Count > 0;
+    public bool HasActiveAlarm
+    {
+        get { lock (_alarmsLock) return _activeAlarms.Count > 0; }
+    }
+
+    /// <summary>追加曲线点，超过容量时丢弃最旧的点。</summary>
+    public void AddPoint(CurvePoint point, int capacity = 600)
+    {
+        lock (_pointsLock)
+        {
+            _points.Add(point);
+            if (_points.Count > capacity) _points.RemoveAt(0);
+        }
+    }
+
+    /// <summary>整体替换活动报警集合。</summary>
+    public void SetActiveAlarms(IEnumerable<CuringAlarmRow> rows)
+    {
+        lock (_alarmsLock)
+        {
+            _activeAlarms.Clear();
+            _activeAlarms.AddRange(rows);
+        }
+    }
 }
 
-/// <summary>看板 KPI 汇总。</summary>
+/// <summary>看板 KPI 汇总。DailyOutput 为最近 7 天按东八区口径的完工数（旧→新）。</summary>
 public sealed record CuringKpi(
     int ActiveChambers,
     int TodayOutput,
     int TotalSegments,
     double PassRate,
     int ActiveAlarmCount,
-    double AvgPeakTemp);
+    double AvgPeakTemp,
+    IReadOnlyList<int>? DailyOutput = null);
+
+/// <summary>KPI 聚合查询结果（一次 SQL 得到，避免取 1000 行再统计）。</summary>
+public sealed record CuringKpiStats(
+    int TotalSegments,
+    int TodayOutput,
+    int PassCount,
+    double? AvgPeakTemp,
+    IReadOnlyList<int> DailyOutput);

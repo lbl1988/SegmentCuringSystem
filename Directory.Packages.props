@@ -16,15 +16,10 @@
     <PackageVersion Include="ClosedXML" Version="0.105.1" />
   </ItemGroup>
 
-  <!-- 宿主与 MVVM -->
+  <!-- 宿主与日志抽象 -->
   <ItemGroup>
     <PackageVersion Include="Microsoft.Extensions.Hosting" Version="8.0.1" />
-    <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
-  </ItemGroup>
-
-  <!-- 图表 -->
-  <ItemGroup>
-    <PackageVersion Include="LiveChartsCore.SkiaSharpView.WPF" Version="2.2.0" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.1" />
   </ItemGroup>
 
   <!-- 日志 -->

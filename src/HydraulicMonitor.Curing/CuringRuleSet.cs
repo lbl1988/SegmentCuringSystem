@@ -46,6 +46,10 @@ public static class CuringRuleSet
         new AlarmRule(CuringAlarmCodes.Steam, AlarmLevel.Level2,
             TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(10), soundEnabled: false),
 
+        // 现场设备故障位（DBX18.3）：一级，即时触发、5 秒恢复
+        new AlarmRule(CuringAlarmCodes.Fault, AlarmLevel.Level1,
+            TimeSpan.Zero, TimeSpan.FromSeconds(5)),
+
         // 通信中断：一级系统报警，2 秒确认、即时恢复
         new AlarmRule(CuringAlarmCodes.CommLoss, AlarmLevel.Level1,
             TimeSpan.FromSeconds(2), TimeSpan.Zero, kind: AlarmKind.System),

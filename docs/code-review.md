@@ -161,6 +161,40 @@
 
 ---
 
+## 6. 实施记录（2026-12-08）
+
+本轮已按上述顺序完成修复，`dotnet build SegmentCuring.sln -c Release` 为 0 警告 0 错误，
+新增 `tests/SegmentCuring.Tests`（xunit）8 个用例全部通过。
+
+| 编号 | 状态 | 修复要点 |
+|---|---|---|
+| P0-1 | ✅ | 启动初始化 try/catch；首次读 PLC 失败用离线占位快照启动；轮询失败不抛异常 |
+| P0-2 | ✅ | 报警表加部分唯一索引 `(ChamberNo,AlarmCode) WHERE ClearedAt IS NULL`；启动对账关闭历史未恢复记录；`InsertAlarm` 改 UPSERT；`ClearAlarm` 关闭该组合全部记录 |
+| P0-3 | ✅ | 新增 `CuringBatch` 持久化批次表；批次号改为库内最大序号续接；管片写入改 `ON CONFLICT DO NOTHING`，不再 REPLACE 覆盖 |
+| P0-4 | ✅ | 每帧比对驱动配方，变化时重建该窑 `ChamberCompliance` 并清理残留报警 |
+| P0-5 | ✅ | `SqliteDatabase.RunInTransactionAsync` 加 `SemaphoreSlim(1,1)` 串行；移除只增不减的 reader 登记 |
+| P0-6 | ✅ | 批次/管片/质检/报警/曲线各步骤独立 try/catch；批次落库成功后才提交内存 tracker，失败下一帧重试 |
+| P1-1 | ✅ | 新增 `EvaluateSystem` 驱动 `ALM-COMM-LOSS`；补 `ALM-CURE-FAULT`（DBX18.3 故障位）；`Online` 按成功/失败帧切换并展示离线 |
+| P1-2 | ✅ | `CuringChamberState.Points / ActiveAlarms` 改为加锁内部集合 + 快照属性 |
+| P1-3 | ✅ | 新增 `Api:Key` 与 `X-Api-Key` 中间件；配方保存/报警确认/质检复核补应用层 `Require`；配方保存写审计 |
+| P1-4 | ✅ | `/api/curing/segments` 的 `limit` 默认 100 |
+| P1-5 | ✅ | KPI 改聚合 SQL（累计/当日/合格/平均峰值 + 近 7 天曲线），日界按 `Asia/Shanghai`，服务内缓存 5 秒 |
+| P1-6 | ✅ | 新增 `IX_CuringAlarm_Raised`、`IX_Quality_Checked`；报警页活动 3 秒、历史 30 秒刷新 |
+| P2-1 | ✅ | 质检疑似缺陷回写管片状态为“待复检”，人工复核后回写“合格/返工” |
+| P2-2 | ✅ | 修正配方页“写 PLC DB”文案；配方保存写审计 |
+| P2-3 | ✅ | 阻止自我降级；禁用/删除/降级最后一名启用管理员被拒绝；密码策略 ≥8 位且含字母数字 |
+| P2-4 | ✅ | 锁定提示改用 `TotalMinutes` 向上取整 |
+| P2-5 | ✅ | 用户管理页标题改为“管片养护系统” |
+| P2-6 | ⏳ 遗留 | 会话持久化需引入 Cookie 认证，改动面较大，本轮未实施 |
+| P2-7 | ✅ | 移除 `CreateReader` 的 `ConcurrentBag` 登记 |
+| P2-8 | ✅ | 当日目标按实际窑数×2 批×6 片计算；修正“平均峰值 55±3”文案；累计管片图改用近 7 天真实完工数；KPI 缓存 5 秒 |
+| P2-9 | ✅ | 曲线横轴按实际点数缩放 |
+| P2-10 | ◐ 部分 | 已移除 `LiveCharts(WPF)`、`CommunityToolkit` 无用版本；死代码源文件删除需单独确认后执行（避免不可逆删除） |
+| P2-11 | ✅ | README 与 launchSettings 统一为 12 窑、S7-1200 默认、8090 端口、API limit、`Api:Key` |
+| P2-12 | ✅ | `/health` 增加 driver/lastPollUtc/stale；新增 xunit 测试项目并加入解决方案 |
+
+---
+
 ## 相关文档
 
 - [PLC 硬件架构](hardware-architecture.md)

@@ -3,12 +3,13 @@
 @inject ICuringDriver Driver
 @inject CuringStore Store
 @inject WebSession Session
+@inject IAuditLogRepository Audit
 
 <PageTitle>养护配方 - 管片养护车间</PageTitle>
 
 <h4>养护配方管理</h4>
 <p class="text-muted small">
-    仅工程师及以上可编辑。保存后立即下发生效（模拟驱动写内存，S7 驱动写 PLC DB），并持久化到 curing.db，重启后自动恢复。
+    仅工程师及以上可编辑。保存后立即生效（模拟驱动与真实 S7 驱动均更新内存配方缓存；写 PLC 配方 DB 需按现场 DB 设计单独实现），并持久化到 curing.db，重启后自动恢复。
 </p>
 
 @if (!CanEdit)
@@ -138,11 +139,32 @@
                 return;
             }
 
-            var recipe = new CuringRecipe(_selectedNo, _name, _spec, stages);
-            await Driver.UpdateRecipeAsync(_selectedNo, recipe);
-            await Store.SaveRecipeAsync(_selectedNo, JsonSerializer.Serialize(recipe));
+            AuthService.Require(Session.Current, Permission.WriteThresholds);
 
-            _message = $"配方 {_selectedNo} 已保存并下发，总时长 {stages.Sum(s => s.DurationMin)} min。";
+            var recipe = new CuringRecipe(_selectedNo, _name, _spec, stages);
+            var json = JsonSerializer.Serialize(recipe);
+            await Driver.UpdateRecipeAsync(_selectedNo, recipe);
+            await Store.SaveRecipeAsync(_selectedNo, json);
+
+            try
+            {
+                await Audit.InsertAsync(new AuditLogRow(
+                    Id: 0,
+                    TsUtc: DateTimeOffset.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+                    UserName: Session.Current!.UserName,
+                    Action: "RecipeUpdate",
+                    Target: $"CuringRecipe.{_selectedNo}",
+                    OldValue: null,
+                    NewValue: json,
+                    Result: "Success",
+                    Message: null));
+            }
+            catch
+            {
+                // 审计失败不影响配方保存
+            }
+
+            _message = $"配方 {_selectedNo} 已保存并生效，总时长 {stages.Sum(s => s.DurationMin)} min。";
             _isError = false;
         }
         catch (Exception ex)

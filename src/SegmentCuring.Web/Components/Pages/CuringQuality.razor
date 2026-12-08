@@ -46,8 +46,8 @@
                         <td>
                             @if (q.ReviewedAt is null && CanReview)
                             {
-                                <button class="btn btn-sm btn-outline-success me-1" @onclick="() => Review(q.Id, true)">放行</button>
-                                <button class="btn btn-sm btn-outline-danger" @onclick="() => Review(q.Id, false)">退回</button>
+                                <button class="btn btn-sm btn-outline-success me-1" @onclick="() => Review(q.Id, q.SegmentNo, true)">放行</button>
+                                <button class="btn btn-sm btn-outline-danger" @onclick="() => Review(q.Id, q.SegmentNo, false)">退回</button>
                             }
                         </td>
                     </tr>
@@ -74,10 +74,13 @@
         _all = await Store.QueryQualityAsync(300);
     }
 
-    private async Task Review(long id, bool pass)
+    private async Task Review(long id, string segmentNo, bool pass)
     {
-        var user = Session.Current?.UserName ?? "unknown";
+        AuthService.Require(Session.Current, Permission.View);
+        var user = Session.Current!.UserName;
         await Store.ReviewQualityAsync(id, user, DateTimeOffset.UtcNow, pass ? "放行" : "退回返工");
+        // 质检结论回写管片档案状态，避免"疑似缺陷"与"合格"两处口径矛盾。
+        await Store.UpdateSegmentStatusAsync(segmentNo, pass ? "合格" : "返工");
         _message = $"检测 #{id} 已由 {user} 判定为{(pass ? "放行" : "退回返工")}。";
         await Load();
     }

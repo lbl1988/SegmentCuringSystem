@@ -51,6 +51,14 @@
         if (Session.IsAuthenticated) Nav.NavigateTo("/");
     }
 
+    private static string LockedMessage(DateTimeOffset? lockedUntil)
+    {
+        if (lockedUntil is not { } until) return "账号已锁定，请稍后再试。";
+        var minutes = (int)Math.Ceiling((until - DateTimeOffset.Now).TotalMinutes);
+        if (minutes < 1) minutes = 1;
+        return $"账号已锁定，请 {minutes} 分钟后再试。";
+    }
+
     private async Task OnKeyDown(KeyboardEventArgs e)
     {
         if (e.Key == "Enter") await DoLogin();
@@ -79,7 +87,7 @@
 
             _error = result.Outcome switch
             {
-                AuthOutcome.LockedOut => $"账号已锁定，请 {(result.LockedUntil?.ToLocalTime() - DateTimeOffset.Now)?.Minutes + 1 ?? 1} 分钟后再试。",
+                AuthOutcome.LockedOut => LockedMessage(result.LockedUntil),
                 AuthOutcome.Disabled => "账号已禁用，请联系管理员。",
                 _ => result.FailedCount > 0
                     ? $"用户名或密码错误（第 {result.FailedCount} 次，连续 {AuthService.MaxFailedAttempts} 次将锁定 5 分钟）。"

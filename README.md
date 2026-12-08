@@ -1,6 +1,6 @@
 # 管片养护监控系统 · Segment Curing Monitor
 
-面向地铁/隧道管片蒸养车间的实时监控与智能分析平台。Blazor Server 深色工业大屏，多窑错峰模拟，支持 S7-1200/1500 PLC 直连，四阶段养护状态机，Nurse-Saul 成熟度强度推定，AI 视觉检测闭环。
+面向地铁/隧道管片蒸养车间的实时监控与智能分析平台。Blazor Server 深色工业大屏，默认 12 窑错峰，支持 S7-1200（默认 CPU，S7-1500 需按现场调整机架/槽位与 DB 规划）PLC 直连，四阶段养护状态机，Nurse-Saul 成熟度强度推定，AI 视觉检测闭环。
 
 默认端口 **8090**（可通过 `PORT` 环境变量覆盖）。
 
@@ -47,7 +47,7 @@ Curing__IpAddress=192.168.0.2
 ┌──────────────────────▼──────────────────────────────────┐
 │                HydraulicMonitor.Curing                   │
 │  ICuringDriver ─ CuringMonitorService ─ CuringStore    │
-│  ├─ CuringSimulationDriver（时间加速 x300，5 窑错峰）  │
+│  ├─ CuringSimulationDriver（时间加速 x300，12 窑错峰） │
 │  └─ S7CuringDriver（DB100+i 每窑 32 字节大端解析）      │
 │  StrengthEstimator（Nurse-Saul 成熟度法）                │
 │  ChamberCompliance / CuringRuleSet（10 条报警规则）      │
@@ -67,13 +67,13 @@ Curing__IpAddress=192.168.0.2
 | # | 模块 | 可视化 |
 |---|---|---|
 | 1 | 核心 KPI（跨两列） | 在养窑数 · 当日产量 · 合格率 · 活动报警 · 平均峰值温度 · 累计管片 |
-| 2 | 窑状态灯阵 | 5 窑状态灯 + 合规度 pill（合规/偏离/超限/故障） |
+| 2 | 窑状态灯阵 | 按配置窑数（默认 12）状态灯 + 合规度 pill（合规/偏离/超限/故障/离线） |
 | 3 | **智能养护 P3** | SVG 成熟度进度环 + Nurse-Saul 强度推定对比卡 + 批次自动轮转说明 |
-| 4 | **厂区 2D 拓扑** | SVG 车间平面图（5 窑 × 状态徽章 × 实时温度 × 进度条 × 报警闪烁点） |
+| 4 | **厂区 2D 拓扑** | SVG 车间平面图（12 窑 × 状态徽章 × 实时温度 × 进度条 × 报警闪烁点） |
 | 5 | 实时温湿度曲线 | 双折线（温度蓝 / 湿度橙），最近 600 点滚动 |
 | 6 | **AI 质检流程 P3** | 出窑 → 视觉检测 → AI 判定 → 人工复核 → 放行/返工 流水线节点 |
 | 7 | 实时报警 | 一级/二级滚动列表，触发值/阈值/时间 |
-| 8 | 阶段甘特总览 | 5 窑四阶段进度条对比（静停/升温/恒温/降温） |
+| 8 | 阶段甘特总览 | 12 窑四阶段进度条对比（静停/升温/恒温/降温） |
 | 9 | 系统状态 | 采集周期、时间加速、更新时间、当前用户、驱动类型 |
 
 ---
@@ -90,10 +90,10 @@ src/
 ├─ HydraulicMonitor.Infrastructure# SQLite / Dapper 仓储实现
 ├─ HydraulicMonitor.Curing        # ★ 养护核心业务域
 │   ├─ ICuringDriver.cs          # 驱动抽象（模拟 / S7 可切换）
-│   ├─ CuringSimulationDriver.cs # 5 窑时间加速 x300 错峰模拟
+│   ├─ CuringSimulationDriver.cs # 12 窑时间加速 x300 错峰模拟
 │   ├─ S7CuringDriver.cs          # DB100+i 每窑 32 字节大端解析
 │   ├─ CuringMonitorService.cs    # 2s 轮询 · 批次轮转 · 管片档案 · 质检模拟
-│   ├─ CuringStore.cs             # SQLite：曲线/报警/管片/配方/质检
+│   ├─ CuringStore.cs             # SQLite：曲线/报警/批次/管片/配方/质检
 │   ├─ StrengthEstimator.cs       # Nurse-Saul 等效龄期 f = 8.5·ln(te)+2.0
 │   ├─ CuringRuleSet.cs           # 10 条工艺合规规则
 │   └─ ChamberCompliance.cs       # 每窑每规则 AlarmStateMachine
@@ -116,7 +116,7 @@ Directory.Packages.props          # 集中包版本
 |---|---|
 | 运行时 | .NET 8 (net8.0) |
 | 前端 | Blazor Server · Bootstrap |
-| PLC 通信 | S7netplus 0.20.0（S7-1200 / S7-1500，大端解析） |
+| PLC 通信 | S7netplus 0.20.0（默认 S7-1200，大端解析；S7-1500 需按现场调整） |
 | 数据存储 | SQLite · Dapper（双库：`curing-system.db` + `curing.db`） |
 | 日志 | Serilog（控制台 + 文件滚动） |
 | 导入导出 | ClosedXML（Excel 报表） |
@@ -127,11 +127,11 @@ Directory.Packages.props          # 集中包版本
 ## REST API（供 MES / 大屏集成）
 
 ```
-GET  /health                         # {"status":"ok","system":"segment-curing"}
+GET  /health                         # {"status":"ok","driver":...,"lastPollUtc":...,"stale":false}
 GET  /api/curing/kpi                 # 看板 KPI
 GET  /api/curing/chambers            # 所有养护窑实时状态
 GET  /api/curing/alarms              # 当前活动报警
-GET  /api/curing/segments?limit=100  # 管片追溯列表
+GET  /api/curing/segments?limit=100  # 管片追溯列表（limit 可省略，默认 100，最大 1000）
 GET  /api/curing/quality             # AI 质检记录
 POST /api/curing/quality             # AI 视觉模型上报检测结果
     body: { "segmentNo": "01-B0001-01",
@@ -140,6 +140,9 @@ POST /api/curing/quality             # AI 视觉模型上报检测结果
             "confidence": 0.9 }
 GET  /exports/{file}                 # 导出文件下载
 ```
+
+配置 `Api:Key` 后，所有 `/api/*` 与 `/exports/*` 请求必须携带请求头 `X-Api-Key: <key>`；
+未配置时保持开放（启动日志会告警）。
 
 ---
 
@@ -153,9 +156,12 @@ GET  /exports/{file}                 # 导出文件下载
   "Curing": {
     "UseFake": true,
     "IpAddress": "192.168.0.2",
-    "ChamberCount": 5,
+    "ChamberCount": 12,
     "TimeScale": 300.0,
     "DbPath": "Data/curing.db"
+  },
+  "Api": {
+    "Key": ""
   }
 }
 ```
@@ -164,11 +170,11 @@ GET  /exports/{file}                 # 导出文件下载
 |---|---|---|
 | `Curing.UseFake` | `true` | `true`=演示模拟驱动，`false`=真实 S7 PLC |
 | `Curing.IpAddress` | `192.168.0.2` | S7 PLC IP（需 Render 能连通 102 端口） |
-| `Curing.ChamberCount` | `5` | 养护窑数量 |
+| `Curing.ChamberCount` | `12` | 养护窑数量 |
 | `Curing.TimeScale` | `300.0` | 模拟驱动时间加速倍数（1 真实秒 = 5 工艺分钟） |
 | `Curing.DbPath` | `Data/curing.db` | 养护业务 SQLite 路径 |
 
-环境变量可覆盖：`PORT` / `Curing__UseFake` / `Curing__IpAddress` / `Curing__ChamberCount` / `Database__Path` / `Curing__DbPath`
+环境变量可覆盖：`PORT` / `Curing__UseFake` / `Curing__IpAddress` / `Curing__ChamberCount` / `Curing__TimeScale` / `Database__Path` / `Curing__DbPath` / `Api__Key`
 
 ---
 

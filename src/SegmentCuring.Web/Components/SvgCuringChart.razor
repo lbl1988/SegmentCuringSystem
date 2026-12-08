@@ -25,7 +25,6 @@
 @code {
     private const double W = 1000;
     private const double H = 260;
-    private const int Capacity = 600;
 
     [Parameter] public IReadOnlyList<CurvePoint> Points { get; set; } = Array.Empty<CurvePoint>();
 
@@ -45,9 +44,11 @@
     {
         if (values.Count == 0) return "";
         var sb = new StringBuilder(values.Count * 12);
+        // 按实际点数缩放，重启后少量点也能铺满横轴，而不是挤在左侧。
+        var denom = Math.Max(1, values.Count - 1);
         for (var i = 0; i < values.Count; i++)
         {
-            var x = i / (double)(Capacity - 1) * W;
+            var x = i / (double)denom * W;
             var ratio = Math.Clamp((values[i] - min) / (max - min), 0, 1);
             var y = H - ratio * (H - 10) - 5;
             sb.Append(x.ToString("F1")).Append(',').Append(y.ToString("F1")).Append(' ');

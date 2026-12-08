@@ -29,7 +29,8 @@ public sealed class ChamberCompliance
     public AlarmState GetState(string code) =>
         _machines.TryGetValue(code, out var m) ? m.State : AlarmState.Normal;
 
-    public IReadOnlyList<AlarmTransition> Evaluate(CuringChamberSnapshot s, DateTimeOffset nowUtc)
+    /// <summary>推进一帧工艺类规则（超温、低湿、速率等）。</summary>
+    public IReadOnlyList<AlarmTransition> EvaluateProcess(CuringChamberSnapshot s, DateTimeOffset nowUtc)
     {
         // 累计静停时长
         if (s.Stage == CuringStage.PreStop)
@@ -42,19 +43,34 @@ public sealed class ChamberCompliance
         foreach (var machine in _machines.Values)
         {
             var rule = machine.Rule;
-
-            // 通信类系统报警由服务层判定是否在线，这里默认在线
-            if (rule.Kind == AlarmKind.System)
-            {
-                if (machine.Evaluate(false, nowUtc) is { } t0) transitions.Add(t0);
-                continue;
-            }
+            if (rule.Kind == AlarmKind.System) continue;
 
             var (cond, trigger, threshold) = Condition(rule.Code, s, _recipe, _preStopAccumMin);
             _lastTrigger[rule.Code] = trigger;
             _lastThreshold[rule.Code] = threshold;
 
             if (machine.Evaluate(cond, nowUtc) is { } t)
+            {
+                transitions.Add(t);
+            }
+        }
+
+        return transitions;
+    }
+
+    /// <summary>
+    /// 推进系统类规则（通信中断）。commOk=false 表示本帧读取 PLC 失败。
+    /// </summary>
+    public IReadOnlyList<AlarmTransition> EvaluateSystem(bool commOk, DateTimeOffset nowUtc)
+    {
+        var transitions = new List<AlarmTransition>();
+
+        foreach (var machine in _machines.Values)
+        {
+            if (machine.Rule.Kind != AlarmKind.System) continue;
+
+            // 系统类规则的"报警条件"是通信异常，因此传 !commOk。
+            if (machine.Evaluate(!commOk, nowUtc) is { } t)
             {
                 transitions.Add(t);
             }
@@ -120,6 +136,9 @@ public sealed class ChamberCompliance
             CuringAlarmCodes.Steam =>
                 (s.Stage is CuringStage.Heating or CuringStage.Holding && !s.SteamValveOpen,
                  null, null),
+
+            // DBX18.3 现场故障位
+            CuringAlarmCodes.Fault => (s.Fault, null, null),
 
             _ => (false, null, null),
         };

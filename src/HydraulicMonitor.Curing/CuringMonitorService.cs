@@ -1,4 +1,5 @@
 using HydraulicMonitor.Domain.Alarms;
+using Microsoft.Extensions.Logging;
 
 namespace HydraulicMonitor.Curing;
 
@@ -10,27 +11,49 @@ public sealed class CuringMonitorService
 {
     private readonly ICuringDriver _driver;
     private readonly CuringStore _store;
+    private readonly ILogger<CuringMonitorService> _logger;
     private readonly IReadOnlyList<AlarmRule> _rules;
     private readonly Dictionary<string, ChamberCompliance> _compliance = new(StringComparer.Ordinal);
     private readonly Dictionary<string, BatchTracker> _batches = new(StringComparer.Ordinal);
     private readonly List<CuringChamberState> _chambers = new();
     private readonly object _lock = new();
+    private readonly object _kpiLock = new();
     private int _tick;
+    private int _nextBatchSeq = 1;
 
-    public CuringMonitorService(ICuringDriver driver, CuringStore store)
+    private CuringKpi? _kpiCache;
+    private DateTimeOffset _kpiCacheAt;
+    private DateTimeOffset? _lastSuccessUtc;
+    private DateTimeOffset? _lastAttemptUtc;
+
+    public CuringMonitorService(ICuringDriver driver, CuringStore store, ILogger<CuringMonitorService> logger)
     {
         _driver = driver;
         _store = store;
+        _logger = logger;
         _rules = CuringRuleSet.CreateDefault();
     }
 
     public event EventHandler? Updated;
 
-    /// <summary>实时窑状态快照（线程安全的浅拷贝）。</summary>
+    /// <summary>实时窑状态快照（线程安全的浅拷贝，元素内部集合也已做快照）。</summary>
     public IReadOnlyList<CuringChamberState> Chambers
     {
         get { lock (_lock) return _chambers.ToList(); }
     }
+
+    /// <summary>驱动名称（用于健康检查与页面展示）。</summary>
+    public string DriverName => _driver.GetType().Name;
+
+    /// <summary>最近一次成功采集 UTC 时间。</summary>
+    public DateTimeOffset? LastSuccessUtc => _lastSuccessUtc;
+
+    /// <summary>最近一次采集尝试 UTC 时间。</summary>
+    public DateTimeOffset? LastAttemptUtc => _lastAttemptUtc;
+
+    /// <summary>最近一次采集是否已过期（超过 10 秒未成功）。</summary>
+    public bool IsStale =>
+        _lastSuccessUtc is not { } last || DateTimeOffset.UtcNow - last > TimeSpan.FromSeconds(10);
 
     public async Task InitializeAsync(CancellationToken ct = default)
     {
@@ -57,45 +80,49 @@ public sealed class CuringMonitorService
             }
         }
 
-        var snaps = await _driver.ReadAllAsync(0, ct);
-        lock (_lock)
+        // 批次号全局单调：从库内最大序号续接，重启后不会覆盖历史批次。
+        _nextBatchSeq = await _store.GetMaxBatchSeqAsync(ct) + 1;
+
+        IReadOnlyList<CuringChamberSnapshot> snaps;
+        var online = true;
+        try
         {
-            foreach (var s in snaps)
-            {
-                var recipe = _driver.Recipes.FirstOrDefault(r => r.RecipeNo == s.RecipeNo)
-                             ?? _driver.Recipes.First();
-
-                var state = new CuringChamberState
-                {
-                    ChamberNo = s.ChamberNo,
-                    Name = s.Name,
-                    Recipe = recipe,
-                    Snapshot = s,
-                    PeakTemp = s.TempC,
-                };
-                state.Progress = BuildProgress(recipe, s);
-                state.RemainingMin = ComputeRemaining(recipe, s);
-
-                _chambers.Add(state);
-                _compliance[s.ChamberNo] = new ChamberCompliance(recipe, _rules);
-                _batches[s.ChamberNo] = new BatchTracker
-                {
-                    Round = s.Round,
-                    BatchNo = $"{s.ChamberNo}-B{s.Round:0000}",
-                    InAt = s.TimestampUtc,
-                    Peak = s.TempC,
-                };
-                state.BatchNo = _batches[s.ChamberNo].BatchNo;
-            }
+            snaps = await _driver.ReadAllAsync(0, ct);
+            _lastSuccessUtc = DateTimeOffset.UtcNow;
         }
+        catch (Exception ex)
+        {
+            // 首次采集失败不阻断启动：用离线占位快照建状态，交给托管服务后续重连。
+            _logger.LogError(ex, "首次读取养护 PLC 失败，系统以离线模式启动");
+            snaps = BuildOfflineSnapshots();
+            online = false;
+        }
+
+        _lastAttemptUtc = DateTimeOffset.UtcNow;
+        await RegisterChambersAsync(snaps, online, ct);
     }
 
     /// <summary>推进一帧。tickSeconds 为真实经过秒数（2s）。</summary>
     public async Task PollOnceAsync(double tickSeconds, CancellationToken ct = default)
     {
-        var snaps = await _driver.ReadAllAsync(tickSeconds, ct);
+        _lastAttemptUtc = DateTimeOffset.UtcNow;
+
+        IReadOnlyList<CuringChamberSnapshot> snaps;
+        try
+        {
+            snaps = await _driver.ReadAllAsync(tickSeconds, ct);
+            _lastSuccessUtc = DateTimeOffset.UtcNow;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "读取养护 PLC 失败，全部窑置离线");
+            await HandleCommFailureAsync(ct);
+            return;
+        }
+
         var curvePoints = new List<(string, double, double, CuringStage, DateTimeOffset)>();
-        var newSegments = new List<SegmentRow>();
+        var pending = new List<PendingBatch>();
+        var recipeRebuilt = new List<string>();
 
         lock (_lock)
         {
@@ -108,98 +135,163 @@ public sealed class CuringMonitorService
                 state.Snapshot = s;
                 state.Online = true;
 
-                // 配方可能被编辑更新，按配方号同步
+                // 配方热更：配方被编辑后立即重建该窑状态机，报警阈值随之生效。
                 var latestRecipe = _driver.Recipes.FirstOrDefault(r => r.RecipeNo == s.RecipeNo);
-                if (latestRecipe is not null) state.Recipe = latestRecipe;
+                if (latestRecipe is not null && !Equals(state.Recipe, latestRecipe))
+                {
+                    state.Recipe = latestRecipe;
+                    _compliance[s.ChamberNo] = new ChamberCompliance(latestRecipe, _rules);
+                    recipeRebuilt.Add(s.ChamberNo);
+                }
 
-                state.Points.Add(new CurvePoint(s.TempC, s.HumPct, s.Stage, t));
-                if (state.Points.Count > 600) state.Points.RemoveAt(0);
+                state.AddPoint(new CurvePoint(s.TempC, s.HumPct, s.Stage, t));
                 if (s.TempC > state.PeakTemp) state.PeakTemp = s.TempC;
 
-                state.Progress = BuildProgress(state.Recipe, s);
+                state.Progress = BuildProgress(state.Recipe, s).ToArray();
                 state.RemainingMin = ComputeRemaining(state.Recipe, s);
 
-                // 批次轮次切换：上一轮结束 → 生成 6 片管片档案
+                // 批次轮次切换：上一轮结束 → 生成 6 片管片档案 + 新批次记录
                 var bt = _batches[s.ChamberNo];
                 if (bt.Round != s.Round)
                 {
                     var te = StrengthEstimator.EquivalentAgeFromRecipe(state.Recipe);
                     var strength = StrengthEstimator.EstimateMpa(te);
+                    var seq = _nextBatchSeq + pending.Count;
+                    var newBatch = new CuringBatchRow(
+                        BatchNo: $"{s.ChamberNo}-B{seq:0000}",
+                        ChamberNo: s.ChamberNo,
+                        RoundNo: s.Round,
+                        RecipeNo: state.Recipe.RecipeNo,
+                        StartedAt: t,
+                        EndedAt: null,
+                        PeakTemp: Math.Round(s.TempC, 1));
 
+                    var rows = new List<SegmentRow>(6);
                     for (var k = 1; k <= 6; k++)
                     {
-                        // 累计时长 = 配方理论时长（工艺 720 min）
-                        // 模拟驱动下 Driver 时间戳经过了加速，真实墙钟差仅 2-3 分钟；
-                        // 真实 S7 驱动下 Driver 时间戳为真实墙钟差 ≈ 配方时长。
-                        // 统一用配方理论时长，避免模拟时间加速导致时长异常。
-                        var recipeTotalMin = state.Recipe.TotalMinutes;
-                        newSegments.Add(new SegmentRow(
-                            SegmentNo: $"{bt.BatchNo}-{k:00}",
-                            BatchNo: bt.BatchNo,
+                        // 累计时长 = 配方理论时长（工艺 720 min）。模拟驱动时间戳经过加速，
+                        // 真实墙钟差仅 2-3 分钟；真实 S7 驱动下时间戳为真实墙钟差 ≈ 配方时长。
+                        rows.Add(new SegmentRow(
+                            SegmentNo: $"{newBatch.BatchNo}-{k:00}",
+                            BatchNo: newBatch.BatchNo,
                             ChamberNo: s.ChamberNo,
                             Spec: state.Recipe.Spec,
                             InAt: bt.InAt,
                             OutAt: t,
                             PeakTemp: Math.Round(bt.Peak, 1),
-                            TotalMinutes: recipeTotalMin,
+                            TotalMinutes: state.Recipe.TotalMinutes,
                             Status: "合格",
                             StrengthEstimate: strength));
                     }
 
-                    bt = new BatchTracker
-                    {
-                        Round = s.Round,
-                        BatchNo = $"{s.ChamberNo}-B{s.Round:0000}",
-                        InAt = t,
-                        Peak = s.TempC,
-                    };
-                    _batches[s.ChamberNo] = bt;
+                    // 注意：这里不替换内存 tracker，只有落库成功后才提交（失败会在下一帧重试）。
+                    pending.Add(new PendingBatch(
+                        ChamberNo: s.ChamberNo,
+                        NewBatch: newBatch,
+                        Segments: rows,
+                        EndedBatchNo: bt.BatchNo,
+                        EndedAt: t,
+                        EndedPeak: Math.Round(bt.Peak, 1),
+                        NewInAt: t,
+                        NewPeak: s.TempC,
+                        NewRound: s.Round));
                 }
-                if (s.TempC > bt.Peak) bt.Peak = s.TempC;
+                else if (s.TempC > bt.Peak)
+                {
+                    bt.Peak = s.TempC;
+                }
                 state.BatchNo = bt.BatchNo;
 
                 curvePoints.Add((s.ChamberNo, s.TempC, s.HumPct, s.Stage, t));
             }
         }
 
-        // 报警判定（在锁外执行 IO，状态机内部无锁但由单线程轮询调用）
-        foreach (var s in snaps)
+        // 配方热更后清掉该窑未恢复报警，避免旧状态机残留的幽灵报警。
+        foreach (var chamberNo in recipeRebuilt)
         {
-            var t = s.TimestampUtc;
-            if (!_compliance.TryGetValue(s.ChamberNo, out var comp)) continue;
-
-            var transitions = comp.Evaluate(s, t);
-            foreach (var tr in transitions)
+            try
             {
-                if (tr.Kind == AlarmTransitionKind.Raised)
-                {
-                    await _store.InsertAlarmAsync(
-                        tr.AlarmCode, s.ChamberNo, (int)tr.Level,
-                        CuringAlarmCodes.Describe(tr.AlarmCode), t,
-                        comp.LastTrigger(tr.AlarmCode), comp.LastThreshold(tr.AlarmCode), ct);
-                }
-                else
-                {
-                    await _store.ClearAlarmAsync(tr.AlarmCode, s.ChamberNo, t, ct);
-                }
+                await _store.ClearChamberAlarmsAsync(chamberNo, DateTimeOffset.UtcNow, ct);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "配方热更后清理报警失败：{Chamber}", chamberNo);
             }
         }
 
-        if (newSegments.Count > 0)
+        // 批次与管片落库：成功后才提交内存批次；失败保留旧 tracker，下一帧以相同批次号重试。
+        foreach (var p in pending)
         {
-            await _store.InsertSegmentsAsync(newSegments, ct);
-
-            // 模拟视觉检测：约 1/9 抽中"疑似缺陷"，其余合格（真实模型可改由 REST 上报）
-            foreach (var seg in newSegments)
+            try
             {
-                var suspicious = seg.SegmentNo.Sum(ch => ch) % 9 == 0;
-                await _store.InsertQualityAsync(
-                    seg.SegmentNo,
-                    seg.OutAt ?? DateTimeOffset.UtcNow,
-                    suspicious ? "疑似缺陷" : "合格",
-                    suspicious ? "表面气孔" : null,
-                    suspicious ? 0.72 : 0.98,
-                    ct);
+                await _store.SaveBatchCompletionAsync(
+                    p.NewBatch, p.Segments, p.EndedBatchNo, p.EndedAt, p.EndedPeak, ct);
+
+                lock (_lock)
+                {
+                    _batches[p.ChamberNo] = new BatchTracker
+                    {
+                        Round = p.NewRound,
+                        BatchNo = p.NewBatch.BatchNo,
+                        InAt = p.NewInAt,
+                        Peak = p.NewPeak,
+                    };
+                    var seqNo = int.Parse(p.NewBatch.BatchNo[(p.NewBatch.BatchNo.LastIndexOf("-B", StringComparison.Ordinal) + 2)..]);
+                    if (_nextBatchSeq <= seqNo) _nextBatchSeq = seqNo + 1;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "批次落库失败，下一帧重试：{Batch}", p.NewBatch.BatchNo);
+            }
+        }
+
+        // 报警判定（在锁外执行 IO，状态机内部无锁但由单线程轮询调用）
+        foreach (var s in snaps)
+        {
+            if (!_compliance.TryGetValue(s.ChamberNo, out var comp)) continue;
+
+            try
+            {
+                foreach (var tr in comp.EvaluateProcess(s, s.TimestampUtc))
+                {
+                    await ApplyTransitionAsync(tr, s.ChamberNo, s.TimestampUtc, comp, ct);
+                }
+                foreach (var tr in comp.EvaluateSystem(true, s.TimestampUtc))
+                {
+                    await ApplyTransitionAsync(tr, s.ChamberNo, s.TimestampUtc, comp, ct);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "养护报警判定失败：{Chamber}", s.ChamberNo);
+            }
+        }
+
+        if (pending.Count > 0)
+        {
+            foreach (var seg in pending.SelectMany(p => p.Segments))
+            {
+                try
+                {
+                    // 模拟视觉检测：约 1/9 抽中"疑似缺陷"，其余合格（真实模型可改由 REST 上报）
+                    var suspicious = seg.SegmentNo.Sum(ch => ch) % 9 == 0;
+                    await _store.InsertQualityAsync(
+                        seg.SegmentNo,
+                        seg.OutAt ?? DateTimeOffset.UtcNow,
+                        suspicious ? "疑似缺陷" : "合格",
+                        suspicious ? "表面气孔" : null,
+                        suspicious ? 0.72 : 0.98,
+                        ct);
+                    if (suspicious)
+                    {
+                        await _store.UpdateSegmentStatusAsync(seg.SegmentNo, "待复检", ct);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "质检记录落库失败：{Segment}", seg.SegmentNo);
+                }
             }
         }
 
@@ -207,10 +299,25 @@ public sealed class CuringMonitorService
         _tick++;
         if (_tick % 15 == 0 && curvePoints.Count > 0)
         {
-            await _store.AppendCurveAsync(curvePoints, ct);
+            try
+            {
+                await _store.AppendCurveAsync(curvePoints, ct);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "曲线落盘失败");
+            }
         }
 
-        await RefreshActiveAlarmsAsync(ct);
+        try
+        {
+            await RefreshActiveAlarmsAsync(ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "刷新活动报警失败");
+        }
+
         Updated?.Invoke(this, EventArgs.Empty);
     }
 
@@ -222,8 +329,7 @@ public sealed class CuringMonitorService
         {
             foreach (var st in _chambers)
             {
-                st.ActiveAlarms.Clear();
-                st.ActiveAlarms.AddRange(rows.Where(r => r.ChamberNo == st.ChamberNo));
+                st.SetActiveAlarms(rows.Where(r => r.ChamberNo == st.ChamberNo));
             }
         }
         return rows;
@@ -231,7 +337,22 @@ public sealed class CuringMonitorService
 
     public async Task<CuringKpi> GetKpiAsync(CancellationToken ct = default)
     {
-        var segs = await _store.QuerySegmentsAsync(1000, ct);
+        var now = DateTimeOffset.UtcNow;
+        lock (_kpiLock)
+        {
+            if (_kpiCache is not null && now - _kpiCacheAt < TimeSpan.FromSeconds(5))
+            {
+                return _kpiCache;
+            }
+        }
+
+        var localNow = TimeZoneInfo.ConvertTime(now, ShanghaiTz);
+        var today = localNow.Date;
+        var startLocal = new DateTimeOffset(today, ShanghaiTz.GetUtcOffset(today));
+        var startUtc = startLocal.ToUniversalTime();
+
+        var stats = await _store.QueryKpiStatsAsync(
+            startUtc, startUtc.AddDays(1), ShanghaiTz.GetUtcOffset(today), 7, ct);
         var alarms = await _store.QueryOpenAlarmsAsync(ct);
 
         int active;
@@ -240,17 +361,22 @@ public sealed class CuringMonitorService
             active = _chambers.Count(c => c.Snapshot.Stage != CuringStage.Completed);
         }
 
-        var today = segs.Where(s => s.OutAt?.ToLocalTime().Date == DateTime.Today).ToList();
-        var passRate = segs.Count == 0 ? 100.0 : segs.Count(s => s.Status == "合格") * 100.0 / segs.Count;
-        var avgPeak = segs.Count == 0 ? 0 : segs.Average(s => s.PeakTemp ?? 0);
-
-        return new CuringKpi(
+        var passRate = stats.TotalSegments == 0 ? 100.0 : stats.PassCount * 100.0 / stats.TotalSegments;
+        var kpi = new CuringKpi(
             ActiveChambers: active,
-            TodayOutput: today.Count,
-            TotalSegments: segs.Count,
+            TodayOutput: stats.TodayOutput,
+            TotalSegments: stats.TotalSegments,
             PassRate: Math.Round(passRate, 1),
             ActiveAlarmCount: alarms.Count,
-            AvgPeakTemp: Math.Round(avgPeak, 1));
+            AvgPeakTemp: Math.Round(stats.AvgPeakTemp ?? 0, 1),
+            DailyOutput: stats.DailyOutput);
+
+        lock (_kpiLock)
+        {
+            _kpiCache = kpi;
+            _kpiCacheAt = now;
+        }
+        return kpi;
     }
 
     public static string StageName(CuringStage stage) => stage switch
@@ -261,6 +387,171 @@ public sealed class CuringMonitorService
         CuringStage.Cooling => "降温",
         _ => "完成",
     };
+
+    // ----------------------------------------------------------------
+    // 内部
+    // ----------------------------------------------------------------
+
+    private static readonly TimeZoneInfo ShanghaiTz = ResolveShanghaiTimeZone();
+
+    private static TimeZoneInfo ResolveShanghaiTimeZone()
+    {
+        foreach (var id in new[] { "Asia/Shanghai", "China Standard Time" })
+        {
+            try { return TimeZoneInfo.FindSystemTimeZoneById(id); }
+            catch { /* 尝试下一个 ID */ }
+        }
+        return TimeZoneInfo.CreateCustomTimeZone("CST", TimeSpan.FromHours(8), "CST", "CST");
+    }
+
+    private async Task RegisterChambersAsync(
+        IReadOnlyList<CuringChamberSnapshot> snaps, bool online, CancellationToken ct)
+    {
+        var pending = new List<CuringBatchRow>();
+        lock (_lock)
+        {
+            foreach (var s in snaps)
+            {
+                var recipe = _driver.Recipes.FirstOrDefault(r => r.RecipeNo == s.RecipeNo)
+                             ?? _driver.Recipes.FirstOrDefault()
+                             ?? CuringRecipe.CreateDefault();
+
+                var state = new CuringChamberState
+                {
+                    ChamberNo = s.ChamberNo,
+                    Name = s.Name,
+                    Recipe = recipe,
+                    Snapshot = s,
+                    PeakTemp = s.TempC,
+                    Online = online,
+                };
+                state.Progress = BuildProgress(recipe, s).ToArray();
+                state.RemainingMin = ComputeRemaining(recipe, s);
+
+                var batch = new CuringBatchRow(
+                    BatchNo: $"{s.ChamberNo}-B{_nextBatchSeq++:0000}",
+                    ChamberNo: s.ChamberNo,
+                    RoundNo: s.Round,
+                    RecipeNo: recipe.RecipeNo,
+                    StartedAt: s.TimestampUtc,
+                    EndedAt: null,
+                    PeakTemp: s.TempC);
+
+                _chambers.Add(state);
+                _compliance[s.ChamberNo] = new ChamberCompliance(recipe, _rules);
+                _batches[s.ChamberNo] = new BatchTracker
+                {
+                    Round = s.Round,
+                    BatchNo = batch.BatchNo,
+                    InAt = s.TimestampUtc,
+                    Peak = s.TempC,
+                };
+                state.BatchNo = batch.BatchNo;
+                pending.Add(batch);
+            }
+        }
+
+        foreach (var batch in pending)
+        {
+            try
+            {
+                await _store.UpsertBatchAsync(batch, ct);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "初始化批次记录失败：{Batch}", batch.BatchNo);
+            }
+        }
+    }
+
+    private IReadOnlyList<CuringChamberSnapshot> BuildOfflineSnapshots()
+    {
+        var recipe = _driver.Recipes.FirstOrDefault() ?? CuringRecipe.CreateDefault();
+        var now = DateTimeOffset.UtcNow;
+        var list = new List<CuringChamberSnapshot>(_driver.ChamberCount);
+        for (var i = 0; i < _driver.ChamberCount; i++)
+        {
+            var no = $"{i + 1:00}";
+            list.Add(new CuringChamberSnapshot(
+                ChamberNo: no,
+                Name: $"养护窑 {i + 1}",
+                TempC: 0,
+                HumPct: 0,
+                Stage: CuringStage.PreStop,
+                StageElapsedMin: 0,
+                StagePlannedMin: 0,
+                TempRateCPerHour: 0,
+                DoorClosed: false,
+                FanRunning: false,
+                SteamValveOpen: false,
+                Fault: false,
+                Heartbeat: 0,
+                RecipeNo: recipe.RecipeNo,
+                Round: 1,
+                TimestampUtc: now));
+        }
+        return list;
+    }
+
+    private async Task HandleCommFailureAsync(CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        lock (_lock)
+        {
+            foreach (var st in _chambers) st.Online = false;
+        }
+
+        foreach (var st in Chambers)
+        {
+            if (!_compliance.TryGetValue(st.ChamberNo, out var comp)) continue;
+            try
+            {
+                foreach (var tr in comp.EvaluateSystem(false, now))
+                {
+                    await ApplyTransitionAsync(tr, st.ChamberNo, now, comp, ct);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "通信中断报警判定失败：{Chamber}", st.ChamberNo);
+            }
+        }
+
+        try
+        {
+            await RefreshActiveAlarmsAsync(ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "通信中断后刷新活动报警失败");
+        }
+
+        Updated?.Invoke(this, EventArgs.Empty);
+    }
+
+    private async Task ApplyTransitionAsync(
+        AlarmTransition tr, string chamberNo, DateTimeOffset at,
+        ChamberCompliance comp, CancellationToken ct)
+    {
+        try
+        {
+            if (tr.Kind == AlarmTransitionKind.Raised)
+            {
+                await _store.InsertAlarmAsync(
+                    tr.AlarmCode, chamberNo, (int)tr.Level,
+                    CuringAlarmCodes.Describe(tr.AlarmCode), at,
+                    comp.LastTrigger(tr.AlarmCode), comp.LastThreshold(tr.AlarmCode), ct);
+            }
+            else
+            {
+                await _store.ClearAlarmAsync(tr.AlarmCode, chamberNo, at, ct);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "报警落库失败：{Code} {Chamber}", tr.AlarmCode, chamberNo);
+        }
+    }
 
     private static List<CuringStageProgress> BuildProgress(CuringRecipe recipe, CuringChamberSnapshot s)
     {
@@ -297,4 +588,15 @@ public sealed class CuringMonitorService
         public DateTimeOffset InAt { get; set; }
         public double Peak { get; set; }
     }
+
+    private sealed record PendingBatch(
+        string ChamberNo,
+        CuringBatchRow NewBatch,
+        IReadOnlyList<SegmentRow> Segments,
+        string EndedBatchNo,
+        DateTimeOffset EndedAt,
+        double EndedPeak,
+        DateTimeOffset NewInAt,
+        double NewPeak,
+        int NewRound);
 }

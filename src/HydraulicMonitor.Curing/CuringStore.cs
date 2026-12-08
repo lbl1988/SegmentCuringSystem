@@ -56,6 +56,18 @@ public sealed class CuringStore
                 Threshold REAL
             );
             CREATE INDEX IF NOT EXISTS IX_CuringAlarm_Open ON CuringAlarm(ChamberNo, AlarmCode, ClearedAt);
+            CREATE INDEX IF NOT EXISTS IX_CuringAlarm_Raised ON CuringAlarm(RaisedAt);
+
+            CREATE TABLE IF NOT EXISTS CuringBatch(
+                BatchNo TEXT PRIMARY KEY,
+                ChamberNo TEXT NOT NULL,
+                RoundNo INTEGER NOT NULL,
+                RecipeNo TEXT NOT NULL,
+                StartedAt TEXT NOT NULL,
+                EndedAt TEXT,
+                PeakTemp REAL
+            );
+            CREATE INDEX IF NOT EXISTS IX_CuringBatch_Chamber ON CuringBatch(ChamberNo, StartedAt);
 
             CREATE TABLE IF NOT EXISTS CuringSegment(
                 SegmentNo TEXT PRIMARY KEY,
@@ -89,8 +101,19 @@ public sealed class CuringStore
                 ReviewResult TEXT
             );
             CREATE INDEX IF NOT EXISTS IX_Quality_Segment ON QualityInspection(SegmentNo);
+            CREATE INDEX IF NOT EXISTS IX_Quality_Checked ON QualityInspection(CheckedAt);
             """;
         await cmd.ExecuteNonQueryAsync(ct);
+
+        // 报警对账：重启后状态机归零，历史未恢复记录先统一关闭（条件持续会按确认延时重新触发），
+        // 再建立“同一窑 + 同一代码仅一条未恢复”的部分唯一索引，杜绝重复与幽灵报警。
+        var reconciledAt = DateTimeOffset.UtcNow.UtcDateTime.ToString("O");
+        await ExecuteNonQueryAsync(conn,
+            "UPDATE CuringAlarm SET ClearedAt=$at WHERE ClearedAt IS NULL", ("$at", reconciledAt), ct);
+        await ExecuteNonQueryAsync(conn, """
+            CREATE UNIQUE INDEX IF NOT EXISTS UX_CuringAlarm_Open
+            ON CuringAlarm(ChamberNo, AlarmCode) WHERE ClearedAt IS NULL
+            """, ct: ct);
 
         // 兼容旧库：补充后加列（失败说明列已存在）
         try
@@ -148,9 +171,19 @@ public sealed class CuringStore
     {
         await using var conn = await OpenAsync(ct);
         await using var cmd = conn.CreateCommand();
+        // 同一窑 + 同一代码只允许一条未恢复记录：重复触发时更新原记录而不是再插一条。
         cmd.CommandText = """
             INSERT INTO CuringAlarm(AlarmCode,ChamberNo,Level,Message,RaisedAt,TriggerValue,Threshold)
             VALUES ($c,$n,$l,$m,$r,$t,$th)
+            ON CONFLICT(ChamberNo, AlarmCode) WHERE ClearedAt IS NULL
+            DO UPDATE SET
+                Level=excluded.Level,
+                Message=excluded.Message,
+                RaisedAt=excluded.RaisedAt,
+                TriggerValue=excluded.TriggerValue,
+                Threshold=excluded.Threshold,
+                AckedAt=NULL,
+                AckedBy=NULL
             """;
         cmd.Parameters.AddWithValue("$c", code);
         cmd.Parameters.AddWithValue("$n", chamberNo);
@@ -162,18 +195,28 @@ public sealed class CuringStore
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
+    /// <summary>关闭该窑该报警代码下所有未恢复记录（历史遗留重复也能一次清理）。</summary>
     public async Task ClearAlarmAsync(string code, string chamberNo, DateTimeOffset clearedAt, CancellationToken ct = default)
     {
         await using var conn = await OpenAsync(ct);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             UPDATE CuringAlarm SET ClearedAt=$at
-            WHERE Id = (SELECT Id FROM CuringAlarm
-                        WHERE AlarmCode=$c AND ChamberNo=$n AND ClearedAt IS NULL
-                        ORDER BY Id DESC LIMIT 1)
+            WHERE AlarmCode=$c AND ChamberNo=$n AND ClearedAt IS NULL
             """;
         cmd.Parameters.AddWithValue("$at", clearedAt.UtcDateTime.ToString("O"));
         cmd.Parameters.AddWithValue("$c", code);
+        cmd.Parameters.AddWithValue("$n", chamberNo);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    /// <summary>关闭某窑全部未恢复报警（配方热更新重建状态机后使用，避免残留幽灵报警）。</summary>
+    public async Task ClearChamberAlarmsAsync(string chamberNo, DateTimeOffset clearedAt, CancellationToken ct = default)
+    {
+        await using var conn = await OpenAsync(ct);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "UPDATE CuringAlarm SET ClearedAt=$at WHERE ChamberNo=$n AND ClearedAt IS NULL";
+        cmd.Parameters.AddWithValue("$at", clearedAt.UtcDateTime.ToString("O"));
         cmd.Parameters.AddWithValue("$n", chamberNo);
         await cmd.ExecuteNonQueryAsync(ct);
     }
@@ -222,9 +265,11 @@ public sealed class CuringStore
         await using var tx = await conn.BeginTransactionAsync(ct);
         await using var cmd = conn.CreateCommand();
         cmd.Transaction = (SqliteTransaction)tx;
+        // 不再使用 INSERT OR REPLACE：重试时忽略已存在的同一管片，绝不覆盖历史档案。
         cmd.CommandText = """
-            INSERT OR REPLACE INTO CuringSegment(SegmentNo,BatchNo,ChamberNo,Spec,InAt,OutAt,PeakTemp,TotalMinutes,Status,StrengthEstimate)
+            INSERT INTO CuringSegment(SegmentNo,BatchNo,ChamberNo,Spec,InAt,OutAt,PeakTemp,TotalMinutes,Status,StrengthEstimate)
             VALUES ($no,$b,$c,$sp,$in,$out,$pk,$tm,$st,$se)
+            ON CONFLICT(SegmentNo) DO NOTHING
             """;
         var pNo = cmd.CreateParameter(); pNo.ParameterName = "$no"; cmd.Parameters.Add(pNo);
         var pB = cmd.CreateParameter(); pB.ParameterName = "$b"; cmd.Parameters.Add(pB);
@@ -255,6 +300,135 @@ public sealed class CuringStore
         await tx.CommitAsync(ct);
     }
 
+    /// <summary>读取当前最大批次序号（批次号形如 01-B0025，取 -B 之后的数字）。</summary>
+    public async Task<int> GetMaxBatchSeqAsync(CancellationToken ct = default)
+    {
+        await using var conn = await OpenAsync(ct);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT COALESCE(MAX(CAST(substr(BatchNo, instr(BatchNo, '-B') + 2) AS INTEGER)), 0) FROM CuringBatch";
+        var value = await cmd.ExecuteScalarAsync(ct);
+        return value is null or DBNull ? 0 : Convert.ToInt32(value);
+    }
+
+    /// <summary>写入/更新批次（幂等，重试安全）。</summary>
+    public async Task UpsertBatchAsync(CuringBatchRow batch, CancellationToken ct = default)
+    {
+        await using var conn = await OpenAsync(ct);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO CuringBatch(BatchNo,ChamberNo,RoundNo,RecipeNo,StartedAt,EndedAt,PeakTemp)
+            VALUES ($b,$c,$r,$rc,$s,$e,$p)
+            ON CONFLICT(BatchNo) DO UPDATE SET
+                RoundNo=excluded.RoundNo,
+                RecipeNo=excluded.RecipeNo,
+                EndedAt=excluded.EndedAt,
+                PeakTemp=excluded.PeakTemp
+            """;
+        cmd.Parameters.AddWithValue("$b", batch.BatchNo);
+        cmd.Parameters.AddWithValue("$c", batch.ChamberNo);
+        cmd.Parameters.AddWithValue("$r", batch.RoundNo);
+        cmd.Parameters.AddWithValue("$rc", batch.RecipeNo);
+        cmd.Parameters.AddWithValue("$s", batch.StartedAt.UtcDateTime.ToString("O"));
+        cmd.Parameters.AddWithValue("$e", (object?)batch.EndedAt?.UtcDateTime.ToString("O") ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$p", (object?)batch.PeakTemp ?? DBNull.Value);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    /// <summary>
+    /// 一个事务内完成：结束旧批次 → 写入新批次 → 写入 6 片管片档案。
+    /// 调用方只有在本次调用成功后才提交内存批次状态，失败可安全重试（全部语句幂等）。
+    /// </summary>
+    public async Task SaveBatchCompletionAsync(
+        CuringBatchRow newBatch,
+        IReadOnlyList<SegmentRow> segments,
+        string? endedBatchNo,
+        DateTimeOffset endedAt,
+        double endedPeak,
+        CancellationToken ct = default)
+    {
+        await using var conn = await OpenAsync(ct);
+        await using var tx = (SqliteTransaction)await conn.BeginTransactionAsync(ct);
+
+        if (!string.IsNullOrEmpty(endedBatchNo))
+        {
+            await using var end = conn.CreateCommand();
+            end.Transaction = tx;
+            end.CommandText = "UPDATE CuringBatch SET EndedAt=$e, PeakTemp=$p WHERE BatchNo=$b";
+            end.Parameters.AddWithValue("$e", endedAt.UtcDateTime.ToString("O"));
+            end.Parameters.AddWithValue("$p", endedPeak);
+            end.Parameters.AddWithValue("$b", endedBatchNo);
+            await end.ExecuteNonQueryAsync(ct);
+        }
+
+        await using (var batch = conn.CreateCommand())
+        {
+            batch.Transaction = tx;
+            batch.CommandText = """
+                INSERT INTO CuringBatch(BatchNo,ChamberNo,RoundNo,RecipeNo,StartedAt,EndedAt,PeakTemp)
+                VALUES ($b,$c,$r,$rc,$s,NULL,$p)
+                ON CONFLICT(BatchNo) DO UPDATE SET
+                    RoundNo=excluded.RoundNo,
+                    RecipeNo=excluded.RecipeNo,
+                    PeakTemp=excluded.PeakTemp
+                """;
+            batch.Parameters.AddWithValue("$b", newBatch.BatchNo);
+            batch.Parameters.AddWithValue("$c", newBatch.ChamberNo);
+            batch.Parameters.AddWithValue("$r", newBatch.RoundNo);
+            batch.Parameters.AddWithValue("$rc", newBatch.RecipeNo);
+            batch.Parameters.AddWithValue("$s", newBatch.StartedAt.UtcDateTime.ToString("O"));
+            batch.Parameters.AddWithValue("$p", newBatch.PeakTemp ?? (object)DBNull.Value);
+            await batch.ExecuteNonQueryAsync(ct);
+        }
+
+        await using (var cmd = conn.CreateCommand())
+        {
+            cmd.Transaction = tx;
+            cmd.CommandText = """
+                INSERT INTO CuringSegment(SegmentNo,BatchNo,ChamberNo,Spec,InAt,OutAt,PeakTemp,TotalMinutes,Status,StrengthEstimate)
+                VALUES ($no,$b,$c,$sp,$in,$out,$pk,$tm,$st,$se)
+                ON CONFLICT(SegmentNo) DO NOTHING
+                """;
+            var pNo = cmd.CreateParameter(); pNo.ParameterName = "$no"; cmd.Parameters.Add(pNo);
+            var pB = cmd.CreateParameter(); pB.ParameterName = "$b"; cmd.Parameters.Add(pB);
+            var pC = cmd.CreateParameter(); pC.ParameterName = "$c"; cmd.Parameters.Add(pC);
+            var pSp = cmd.CreateParameter(); pSp.ParameterName = "$sp"; cmd.Parameters.Add(pSp);
+            var pIn = cmd.CreateParameter(); pIn.ParameterName = "$in"; cmd.Parameters.Add(pIn);
+            var pOut = cmd.CreateParameter(); pOut.ParameterName = "$out"; cmd.Parameters.Add(pOut);
+            var pPk = cmd.CreateParameter(); pPk.ParameterName = "$pk"; cmd.Parameters.Add(pPk);
+            var pTm = cmd.CreateParameter(); pTm.ParameterName = "$tm"; cmd.Parameters.Add(pTm);
+            var pSt = cmd.CreateParameter(); pSt.ParameterName = "$st"; cmd.Parameters.Add(pSt);
+            var pSe = cmd.CreateParameter(); pSe.ParameterName = "$se"; cmd.Parameters.Add(pSe);
+
+            foreach (var s in segments)
+            {
+                pNo.Value = s.SegmentNo;
+                pB.Value = s.BatchNo;
+                pC.Value = s.ChamberNo;
+                pSp.Value = s.Spec;
+                pIn.Value = s.InAt.UtcDateTime.ToString("O");
+                pOut.Value = s.OutAt?.UtcDateTime.ToString("O") ?? (object)DBNull.Value;
+                pPk.Value = (object?)s.PeakTemp ?? DBNull.Value;
+                pTm.Value = (object?)s.TotalMinutes ?? DBNull.Value;
+                pSt.Value = s.Status;
+                pSe.Value = (object?)s.StrengthEstimate ?? DBNull.Value;
+                await cmd.ExecuteNonQueryAsync(ct);
+            }
+        }
+
+        await tx.CommitAsync(ct);
+    }
+
+    /// <summary>回写质检结论到管片档案状态。</summary>
+    public async Task UpdateSegmentStatusAsync(string segmentNo, string status, CancellationToken ct = default)
+    {
+        await using var conn = await OpenAsync(ct);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "UPDATE CuringSegment SET Status=$st WHERE SegmentNo=$no";
+        cmd.Parameters.AddWithValue("$st", status);
+        cmd.Parameters.AddWithValue("$no", segmentNo);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
     public async Task<IReadOnlyList<SegmentRow>> QuerySegmentsAsync(int limit = 200, CancellationToken ct = default)
     {
         await using var conn = await OpenAsync(ct);
@@ -268,6 +442,67 @@ public sealed class CuringStore
         var list = new List<SegmentRow>();
         while (await r.ReadAsync(ct)) list.Add(ReadSegment(r));
         return list;
+    }
+
+    /// <summary>
+    /// KPI 聚合统计：一次 SQL 得到累计/当日/合格数/平均峰值 + 最近 N 天完工数，
+    /// 不再先取 1000 行再在内存统计；"当日"边界由调用方按东八区计算后传入 UTC 区间。
+    /// </summary>
+    public async Task<CuringKpiStats> QueryKpiStatsAsync(
+        DateTimeOffset todayStartUtc, DateTimeOffset todayEndUtc,
+        TimeSpan localOffset, int dailyDays = 7, CancellationToken ct = default)
+    {
+        await using var conn = await OpenAsync(ct);
+
+        int total, today, pass;
+        double? avg;
+        await using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = """
+                SELECT COUNT(*),
+                       COALESCE(SUM(CASE WHEN OutAt >= $a AND OutAt < $b THEN 1 ELSE 0 END), 0),
+                       COALESCE(SUM(CASE WHEN Status='合格' THEN 1 ELSE 0 END), 0),
+                       AVG(PeakTemp)
+                FROM CuringSegment
+                """;
+            cmd.Parameters.AddWithValue("$a", todayStartUtc.UtcDateTime.ToString("O"));
+            cmd.Parameters.AddWithValue("$b", todayEndUtc.UtcDateTime.ToString("O"));
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            await r.ReadAsync(ct);
+            total = r.GetInt32(0);
+            today = r.GetInt32(1);
+            pass = r.GetInt32(2);
+            avg = r.IsDBNull(3) ? null : r.GetDouble(3);
+        }
+
+        var from = todayStartUtc.AddDays(-(dailyDays - 1));
+        var shift = localOffset >= TimeSpan.Zero
+            ? $"+{localOffset.TotalHours:0.#} hours"
+            : $"{localOffset.TotalHours:0.#} hours";
+        var byDate = new Dictionary<string, int>(StringComparer.Ordinal);
+        await using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = """
+                SELECT date(OutAt, $shift) AS d, COUNT(*)
+                FROM CuringSegment WHERE OutAt >= $f GROUP BY d ORDER BY d
+                """;
+            cmd.Parameters.AddWithValue("$shift", shift);
+            cmd.Parameters.AddWithValue("$f", from.UtcDateTime.ToString("O"));
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct))
+            {
+                if (!r.IsDBNull(0)) byDate[r.GetString(0)] = r.GetInt32(1);
+            }
+        }
+
+        var daily = new List<int>(dailyDays);
+        for (var i = 0; i < dailyDays; i++)
+        {
+            var date = (todayStartUtc + localOffset).AddDays(-(dailyDays - 1 - i)).ToString("yyyy-MM-dd");
+            daily.Add(byDate.GetValueOrDefault(date));
+        }
+
+        return new CuringKpiStats(total, today, pass, avg, daily);
     }
 
     public async Task<SegmentRow?> GetSegmentAsync(string segmentNo, CancellationToken ct = default)
@@ -425,6 +660,17 @@ public sealed class CuringStore
                 Threshold: r.IsDBNull(10) ? null : r.GetDouble(10)));
         }
         return list;
+    }
+
+    private static async Task ExecuteNonQueryAsync(
+        SqliteConnection conn, string sql,
+        (string Name, object? Value)? parameter = null,
+        CancellationToken ct = default)
+    {
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = sql;
+        if (parameter is { } p) cmd.Parameters.AddWithValue(p.Name, p.Value ?? DBNull.Value);
+        await cmd.ExecuteNonQueryAsync(ct);
     }
 
     private async Task<SqliteConnection> OpenAsync(CancellationToken ct)

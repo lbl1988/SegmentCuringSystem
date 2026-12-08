@@ -39,6 +39,7 @@ public sealed class UserManagementService
         ArgumentException.ThrowIfNullOrWhiteSpace(userName);
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
         ArgumentException.ThrowIfNullOrWhiteSpace(initialPassword);
+        ValidatePassword(initialPassword);
 
         var existing = await _userRepo.FindByUserNameAsync(userName, ct).ConfigureAwait(false);
         if (existing is not null)
@@ -78,14 +79,27 @@ public sealed class UserManagementService
     {
         AuthService.Require(session, Permission.ManageUsers);
 
+        var isSelf = string.Equals(session.UserName, userName, StringComparison.OrdinalIgnoreCase);
+
         // 防止管理员把自己禁用/降级导致系统失管
-        if (string.Equals(session.UserName, userName, StringComparison.OrdinalIgnoreCase) && !isEnabled)
+        if (isSelf && !isEnabled)
         {
             throw new InvalidOperationException("不能禁用当前登录的管理员账号。");
+        }
+        if (isSelf && role != UserRole.Admin)
+        {
+            throw new InvalidOperationException("不能降低当前登录管理员自身的管理员角色。");
         }
 
         var existing = await _userRepo.FindByUserNameAsync(userName, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"用户 {userName} 不存在。");
+
+        // 不能把最后一名启用状态的管理员禁用或降级
+        if (existing.Role == UserRole.Admin && existing.IsEnabled &&
+            (role != UserRole.Admin || !isEnabled))
+        {
+            await EnsureAnotherEnabledAdminAsync(userName, ct).ConfigureAwait(false);
+        }
 
         await _userRepo.UpdateProfileAsync(userName, displayName, role, isEnabled, ct).ConfigureAwait(false);
 
@@ -103,6 +117,7 @@ public sealed class UserManagementService
     {
         AuthService.Require(session, Permission.ManageUsers);
         ArgumentException.ThrowIfNullOrWhiteSpace(newPassword);
+        ValidatePassword(newPassword);
 
         _ = await _userRepo.FindByUserNameAsync(userName, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"用户 {userName} 不存在。");
@@ -128,6 +143,13 @@ public sealed class UserManagementService
             throw new InvalidOperationException("不能删除当前登录的管理员账号。");
         }
 
+        var target = await _userRepo.FindByUserNameAsync(userName, ct).ConfigureAwait(false)
+            ?? throw new InvalidOperationException($"用户 {userName} 不存在。");
+        if (target.Role == UserRole.Admin && target.IsEnabled)
+        {
+            await EnsureAnotherEnabledAdminAsync(userName, ct).ConfigureAwait(false);
+        }
+
         var affected = await _userRepo.DeleteAsync(userName, ct).ConfigureAwait(false);
         if (affected == 0)
         {
@@ -144,6 +166,28 @@ public sealed class UserManagementService
     {
         AuthService.Require(session, Permission.ManageUsers);
         return _userRepo.ListAllAsync(ct);
+    }
+
+    /// <summary>最小密码策略：至少 8 位，且同时包含字母与数字。</summary>
+    public static void ValidatePassword(string password)
+    {
+        if (password.Length < 8 || !password.Any(char.IsLetter) || !password.Any(char.IsDigit))
+        {
+            throw new InvalidOperationException("密码至少 8 位，且必须同时包含字母和数字。");
+        }
+    }
+
+    /// <summary>除指定用户外，必须还存在至少一名启用状态的管理员。</summary>
+    private async Task EnsureAnotherEnabledAdminAsync(string excludeUserName, CancellationToken ct)
+    {
+        var users = await _userRepo.ListAllAsync(ct).ConfigureAwait(false);
+        var other = users.Any(u =>
+            u.IsEnabled && u.Role == UserRole.Admin &&
+            !string.Equals(u.UserName, excludeUserName, StringComparison.OrdinalIgnoreCase));
+        if (!other)
+        {
+            throw new InvalidOperationException("系统必须保留至少一名启用状态的管理员。");
+        }
     }
 
     private async Task WriteAuditAsync(

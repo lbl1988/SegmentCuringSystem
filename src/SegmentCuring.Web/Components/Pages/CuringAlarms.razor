@@ -94,10 +94,11 @@
     private bool _exporting;
     private PeriodicTimer? _timer;
     private CancellationTokenSource? _cts;
+    private int _tick;
 
     protected override async Task OnInitializedAsync()
     {
-        await Refresh();
+        await RefreshAll();
         _cts = new CancellationTokenSource();
         _timer = new PeriodicTimer(TimeSpan.FromSeconds(3));
         _ = Loop(_cts.Token);
@@ -109,27 +110,44 @@
         {
             while (await _timer!.WaitForNextTickAsync(ct))
             {
-                await Refresh();
+                // 活动报警每 3 秒刷新；7 天历史每 30 秒刷新，避免每个客户端持续放大查询。
+                _active = await Store.QueryOpenAlarmsAsync();
+                _tick++;
+                if (_tick % 10 == 0) await RefreshHistory();
                 await InvokeAsync(StateHasChanged);
             }
         }
         catch (OperationCanceledException) { }
     }
 
-    private async Task Refresh()
+    private async Task RefreshAll()
     {
         _active = await Store.QueryOpenAlarmsAsync();
+        await RefreshHistory();
+    }
+
+    private async Task RefreshHistory()
+    {
         _history = await Store.QueryAlarmsAsync(
             DateTimeOffset.UtcNow.AddDays(-7), DateTimeOffset.UtcNow);
     }
 
     private async Task Ack(long id)
     {
-        var user = Session.Current?.UserName ?? "unknown";
-        await Store.AckAlarmAsync(id, user, DateTimeOffset.UtcNow);
-        _message = $"报警 #{id} 已由 {user} 确认。";
-        _isError = false;
-        await Refresh();
+        try
+        {
+            AuthService.Require(Session.Current, Permission.AcknowledgeAlarm);
+            var user = Session.Current!.UserName;
+            await Store.AckAlarmAsync(id, user, DateTimeOffset.UtcNow);
+            _message = $"报警 #{id} 已由 {user} 确认。";
+            _isError = false;
+            await RefreshAll();
+        }
+        catch (Exception ex)
+        {
+            _message = ex.Message;
+            _isError = true;
+        }
     }
 
     private async Task ExportReport()

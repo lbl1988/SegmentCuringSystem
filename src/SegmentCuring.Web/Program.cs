@@ -85,8 +85,15 @@ var app = builder.Build();
     }
 }
 
-// 养护看板初始化（建表 + 建立窑状态）
-await app.Services.GetRequiredService<CuringMonitorService>().InitializeAsync();
+// 养护看板初始化（建表 + 建立窑状态）。PLC 离线或数据库异常都不能阻断应用启动。
+try
+{
+    await app.Services.GetRequiredService<CuringMonitorService>().InitializeAsync();
+}
+catch (Exception ex)
+{
+    Log.Error(ex, "养护服务初始化失败，应用继续启动（页面将显示离线，后台自动重试）");
+}
 
 if (!app.Environment.IsDevelopment())
 {
@@ -112,7 +119,38 @@ app.Use(async (ctx, next) =>
 app.UseStaticFiles();
 app.UseAntiforgery();
 
-app.MapGet("/health", () => Results.Ok(new { status = "ok", system = "segment-curing", utc = DateTimeOffset.UtcNow }));
+// 外部 API / 导出文件鉴权：配置 Api:Key 后要求请求头 X-Api-Key 匹配；
+// 未配置时保持向后兼容直接放行，但启动日志给出告警。
+var apiKey = builder.Configuration["Api:Key"];
+if (string.IsNullOrWhiteSpace(apiKey))
+{
+    Log.Warning("未配置 Api:Key，/api/* 与 /exports/* 当前对所有访问者开放，生产环境请务必配置。");
+}
+app.Use(async (ctx, next) =>
+{
+    if (!string.IsNullOrWhiteSpace(apiKey) &&
+        (ctx.Request.Path.StartsWithSegments("/api") || ctx.Request.Path.StartsWithSegments("/exports")))
+    {
+        if (!ctx.Request.Headers.TryGetValue("X-Api-Key", out var provided) ||
+            !string.Equals(provided.ToString(), apiKey, StringComparison.Ordinal))
+        {
+            ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            await ctx.Response.WriteAsync("invalid api key");
+            return;
+        }
+    }
+    await next();
+});
+
+app.MapGet("/health", (CuringMonitorService s) => Results.Ok(new
+{
+    status = "ok",
+    system = "segment-curing",
+    utc = DateTimeOffset.UtcNow,
+    driver = s.DriverName,
+    lastPollUtc = s.LastSuccessUtc,
+    stale = s.IsStale,
+}));
 
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
@@ -145,7 +183,7 @@ app.MapGet("/api/curing/chambers", (CuringMonitorService s) => Results.Ok(
 
 app.MapGet("/api/curing/alarms", async (CuringStore st) => Results.Ok(await st.QueryOpenAlarmsAsync()));
 
-app.MapGet("/api/curing/segments", async (CuringStore st, int limit) =>
+app.MapGet("/api/curing/segments", async (CuringStore st, int limit = 100) =>
     Results.Ok(await st.QuerySegmentsAsync(limit <= 0 ? 100 : Math.Min(limit, 1000))));
 
 app.MapGet("/api/curing/quality", async (CuringStore st) => Results.Ok(await st.QueryQualityAsync(200)));
