@@ -224,3 +224,8 @@ docker run -d -p 8090:8090 -v curing-data:/app/Data segment-curing
 | 文件 | 说明 |
 |---|---|
 | [管片养护车间数据看板_方案_v1.0.md](管片养护车间数据看板_方案_v1.0.md) | 方案设计：P1/P2/P3 分阶段实施 |
+| [docs/README.md](docs/README.md) | 系统文档索引 |
+| [docs/hardware-architecture.md](docs/hardware-architecture.md) | PLC 硬件架构：拓扑、I/O 映射、DB 布局、组态条件、调试清单 |
+| [docs/software-architecture.md](docs/software-architecture.md) | 软件架构：分层、采集链路、报警状态机、页面与 API、部署 |
+| [docs/data-structures.md](docs/data-structures.md) | 数据结构：PLC 字节布局、SQLite 表结构、模型与时间语义 |
+
