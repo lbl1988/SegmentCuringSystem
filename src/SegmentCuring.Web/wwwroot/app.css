@@ -139,8 +139,8 @@ body { background: #0b1220; color: #cfd8e3; margin: 0; }
     letter-spacing: 1px;
 }
 
-/* 窑状态灯阵 */
-.lamp-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+/* 窑状态灯阵：自适应 5-12 窑 */
+.lamp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 8px; }
 .lamp {
     border-radius: 8px; padding: 10px 6px; text-align: center;
     background: #0a1428; border: 1px solid transparent;
@@ -174,9 +174,9 @@ body { background: #0b1220; color: #cfd8e3; margin: 0; }
 .level1 { background: rgba(239,68,68,.15); color: #fca5a5; }
 .level2 { background: rgba(234,179,8,.12); color: #fde68a; }
 
-/* 厂区 2D 拓扑 */
+/* 厂区 2D 拓扑占位：自适应 */
 .site-map {
-    display: grid; grid-template-columns: repeat(5, 1fr);
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(80px, 1fr));
     gap: 6px; padding: 8px; background: #0a1428; border-radius: 6px;
 }
 .site-block {

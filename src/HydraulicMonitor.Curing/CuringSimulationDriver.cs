@@ -9,11 +9,11 @@ public sealed class CuringSimulationDriver : ICuringDriver
 {
     private readonly List<ChamberSim> _chambers;
 
-    public CuringSimulationDriver(int chamberCount = 5, double timeScale = 300)
+    public CuringSimulationDriver(int chamberCount = 12, double timeScale = 300)
     {
         _chambers = new List<ChamberSim>();
-        // 故障画像：前两窑完全合规，后续窑分别演示超温、低湿、升温过快
-        var faults = new[] { null, null, "overtemp", "lowhum", "heatfast" };
+        // 故障画像：前两窑完全合规，后续窑演示不同故障，超过长度时循环复用
+        var faults = new[] { null, null, "overtemp", "lowhum", "heatfast", null, "overtemp", null, "lowhum", null, "heatfast", null };
 
         for (var i = 0; i < chamberCount; i++)
         {

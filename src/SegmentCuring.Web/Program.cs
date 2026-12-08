@@ -49,7 +49,7 @@ var curingDbPath = builder.Configuration["Curing:DbPath"] ?? "Data/curing.db";
 builder.Services.AddSingleton(new CuringStore(curingDbPath));
 
 var curingUseFake = builder.Configuration.GetValue("Curing:UseFake", true);
-var curingChambers = builder.Configuration.GetValue("Curing:ChamberCount", 5);
+var curingChambers = builder.Configuration.GetValue("Curing:ChamberCount", 12);
 builder.Services.AddSingleton<ICuringDriver>(_ => curingUseFake
     ? new CuringSimulationDriver(
         chamberCount: curingChambers,

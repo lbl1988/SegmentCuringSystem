@@ -85,15 +85,25 @@
 
         @* ===== 4. 厂区 2D 拓扑（增强 SVG 车间布局） ===== *@
         <div class="board-cell" style="grid-column: span 2;">
-            <div class="board-title">厂区 2D 拓扑 · 养护窑布置图</div>
+            <div class="board-title">厂区 2D 拓扑 · 养护窑布置图（@_chambers.Count 台）</div>
             <div class="factory-svg-container">
-                <svg viewBox="0 0 900 180" preserveAspectRatio="xMidYMid meet" style="width:100%; height:160px;">
+                @{
+                    var chamberBoxW = 62;           // 单窑外框宽
+                    var chamberBoxH = 130;
+                    var chamberGap = 10;            // 窑间间距
+                    var cellPitch = chamberBoxW + chamberGap;
+                    var marginL = 14;
+                    var marginT = 10;
+                    var svgW = marginL * 2 + _chambers.Count * cellPitch - chamberGap;
+                    var svgH = marginT * 2 + chamberBoxH;
+                }
+                <svg viewBox="0 0 @svgW @svgH" preserveAspectRatio="xMidYMid meet" style="width:100%; height:160px;">
                     <!-- 车间地面 -->
-                    <rect x="10" y="10" width="880" height="160" fill="#0f1c33" stroke="#1e3a5f" stroke-width="1" rx="6"/>
+                    <rect x="0" y="0" width="@svgW" height="@svgH" fill="#0f1c33" stroke="#1e3a5f" stroke-width="1" rx="6"/>
                     <!-- 养护窑槽位 -->
                     @foreach (var (c, idx) in _chambers.Select((c, i) => (c, i)))
                     {
-                        var x = 40 + idx * 168;
+                        var x = marginL + idx * cellPitch;
                         var fill = LampClass(c) switch {
                             "lamp-green" => "#064e3b",
                             "lamp-red" => "#7f1d1d",
@@ -109,25 +119,25 @@
                         var progressPct = StageProgressPct(c);
                         <g>
                             <!-- 窑外框 -->
-                            <rect x="@x" y="30" width="150" height="130" fill="@fill" stroke="@stroke" stroke-width="@(c.HasActiveAlarm ? 2.5 : 1.5)" rx="4"/>
+                            <rect x="@x" y="@marginT" width="@chamberBoxW" height="@chamberBoxH" fill="@fill" stroke="@stroke" stroke-width="@(c.HasActiveAlarm ? 2.5 : 1.5)" rx="4"/>
                             <!-- 窑号 -->
-                            <text x="@(x+14)" y="54" fill="#e2e8f0" font-size="16" font-weight="700">@c.ChamberNo</text>
+                            <text x="@(x+6)" y="@(marginT+15)" fill="#e2e8f0" font-size="11" font-weight="700">@c.ChamberNo</text>
                             <!-- 阶段徽章 -->
-                            <rect x="@(x+88)" y="38" width="52" height="18" rx="9" fill="@StageBadgeFill(c.Snapshot.Stage)"/>
-                            <text x="@(x+93)" y="51" fill="#fff" font-size="10" font-weight="600">@CuringMonitorService.StageName(c.Snapshot.Stage)</text>
+                            <rect x="@(x+chamberBoxW-36)" y="@(marginT+6)" width="30" height="12" rx="6" fill="@StageBadgeFill(c.Snapshot.Stage)"/>
+                            <text x="@(x+chamberBoxW-33)" y="@(marginT+16)" fill="#fff" font-size="8" font-weight="600">@CuringMonitorService.StageName(c.Snapshot.Stage)</text>
                             <!-- 温度/湿度 -->
-                            <text x="@(x+14)" y="78" fill="#fb923c" font-size="18" font-weight="700">@c.Snapshot.TempC.ToString("F1")</text>
-                            <text x="@(x+14)" y="95" fill="#94a3b8" font-size="10">℃ / @c.Snapshot.HumPct.ToString("F0")%RH</text>
+                            <text x="@(x+6)" y="@(marginT+33)" fill="#fb923c" font-size="14" font-weight="700">@c.Snapshot.TempC.ToString("F1")</text>
+                            <text x="@(x+6)" y="@(marginT+45)" fill="#94a3b8" font-size="7">℃/ @c.Snapshot.HumPct.ToString("F0")%RH</text>
                             <!-- 进度条 -->
-                            <rect x="@(x+14)" y="108" width="122" height="10" fill="#0a1428" rx="3"/>
-                            <rect x="@(x+14)" y="108" width="@(122 * progressPct / 100.0)" height="10" fill="@stroke" rx="3"/>
+                            <rect x="@(x+6)" y="@(marginT+54)" width="@(chamberBoxW-12)" height="6" fill="#0a1428" rx="2"/>
+                            <rect x="@(x+6)" y="@(marginT+54)" width="@((chamberBoxW-12) * progressPct / 100.0)" height="6" fill="@stroke" rx="2"/>
                             <!-- 批次 + 剩余 -->
-                            <text x="@(x+14)" y="136" fill="#94a3b8" font-size="9">批次 @c.BatchNo</text>
-                            <text x="@(x+14)" y="152" fill="#94a3b8" font-size="9">剩余 @c.RemainingMin min</text>
+                            <text x="@(x+6)" y="@(marginT+72)" fill="#94a3b8" font-size="6">批次 @c.BatchNo</text>
+                            <text x="@(x+6)" y="@(marginT+83)" fill="#94a3b8" font-size="6">剩余 @c.RemainingMin min</text>
                             <!-- 报警闪烁点 -->
                             @if (c.HasActiveAlarm)
                             {
-                                <circle cx="@(x+140)" cy="34" r="5" fill="#ef4444">
+                                <circle cx="@(x+chamberBoxW-5)" cy="@(marginT+5)" r="3" fill="#ef4444">
                                     <animate attributeName="opacity" values="1;0.2;1" dur="1.2s" repeatCount="indefinite"/>
                                 </circle>
                             }
@@ -188,8 +198,8 @@
 
         @* ===== 8. 阶段甘特总览 ===== *@
         <div class="board-cell">
-            <div class="board-title">阶段甘特总览</div>
-            @foreach (var c in _chambers.Take(5))
+            <div class="board-title">阶段甘特总览（@_chambers.Count 台窑）</div>
+            @foreach (var c in _chambers)
             {
                 <div class="gantt-row">
                     <span class="gantt-no">@c.ChamberNo</span>

@@ -37,7 +37,7 @@ public sealed class S7CuringDriver : ICuringDriver, IAsyncDisposable
 
     public S7CuringDriver(
         string ipAddress,
-        int chamberCount = 5,
+        int chamberCount = 12,
         global::S7.Net.CpuType cpuType = global::S7.Net.CpuType.S71200,
         int rack = 0,
         int slot = 1)
