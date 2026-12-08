@@ -173,8 +173,9 @@ GET  /exports/{file}                 # 导出文件下载
 | `Curing.ChamberCount` | `12` | 养护窑数量 |
 | `Curing.TimeScale` | `300.0` | 模拟驱动时间加速倍数（1 真实秒 = 5 工艺分钟） |
 | `Curing.DbPath` | `Data/curing.db` | 养护业务 SQLite 路径 |
+| `DataProtection.KeyPath` | `Data/keys` | Cookie 加密密钥环目录，必须随数据卷持久化 |
 
-环境变量可覆盖：`PORT` / `Curing__UseFake` / `Curing__IpAddress` / `Curing__ChamberCount` / `Curing__TimeScale` / `Database__Path` / `Curing__DbPath` / `Api__Key`
+环境变量可覆盖：`PORT` / `Curing__UseFake` / `Curing__IpAddress` / `Curing__ChamberCount` / `Curing__TimeScale` / `Database__Path` / `Curing__DbPath` / `DataProtection__KeyPath` / `Api__Key`
 
 ---
 
@@ -200,6 +201,9 @@ docker run -d -p 8090:8090 -v curing-data:/app/Data segment-curing
 - `DOTNET_gcServer=0` 降低内存占用（免费层推荐）
 - `ASPNETCORE_ENVIRONMENT=Production`
 
+`-v curing-data:/app/Data` 同时持久化 SQLite 数据库与 Data Protection 密钥环（`Data/keys`）；
+两者都在同一卷内，容器重建后登录 Cookie 仍然有效。
+
 ---
 
 ## Render 部署
@@ -213,6 +217,8 @@ docker run -d -p 8090:8090 -v curing-data:/app/Data segment-curing
    - `Curing__DbPath=/app/Data/curing.db`
 
 ⚠️ Render 免费层为临时文件系统，重新部署后 SQLite 数据会重置。持久化请升级付费实例并挂载 Persistent Disk 到 `/app/Data`。
+
+Data Protection 密钥环默认写入 `/app/Data/keys`，与数据库同卷。只要该卷持久化，重建容器或重新部署不会使已登录用户的 Cookie 失效；若卷被清空，则所有用户需要重新登录（密钥轮换的安全默认行为）。
 
 ---
 

@@ -11,7 +11,8 @@ FROM mcr.microsoft.com/dotnet/aspnet:8.0
 WORKDIR /app
 COPY --from=build /app .
 
-# 数据持久化目录（Render 免费层为临时文件系统，付费层可挂 Persistent Disk 到此目录）
+# 数据持久化目录：SQLite 数据库 + Data Protection 密钥环（Data/keys）。
+# 密钥环不持久化会导致每次重建容器后所有登录 Cookie 失效。
 VOLUME ["/app/Data"]
 
 # 端口：本地默认 8090；Render 会注入 PORT（通常 10000），Program.cs 优先读取该变量

@@ -8,6 +8,7 @@ using HydraulicMonitor.Web.Components;
 using HydraulicMonitor.Web.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Serilog;
 using System.Security.Claims;
@@ -66,6 +67,20 @@ builder.Services.AddSingleton<CuringExportService>();
 builder.Services.AddHostedService<CuringHostedService>();
 
 builder.Services.AddScoped<WebSession>();
+
+// Data Protection 密钥环：Cookie 的加密与签名依赖它。
+// 默认位置在 $HOME/.aspnet/DataProtection-Keys，不在 /app/Data 挂载卷内，
+// 容器重建/重新部署后会生成新密钥导致所有登录态失效，因此显式落到 Data/keys。
+var dataProtectionKeys = builder.Configuration["DataProtection:KeyPath"];
+if (string.IsNullOrWhiteSpace(dataProtectionKeys))
+{
+    dataProtectionKeys = Path.Combine(builder.Environment.ContentRootPath, "Data", "keys");
+}
+Directory.CreateDirectory(dataProtectionKeys);
+builder.Services.AddDataProtection()
+    .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeys))
+    .SetApplicationName("SegmentCuring");
+Log.Information("Data Protection 密钥环目录：{KeysPath}", Path.GetFullPath(dataProtectionKeys));
 
 // Cookie 认证：登录态由服务端 Cookie 承载，页面刷新时首个请求即完成身份识别，
 // 无需等待前端存储恢复，渲染结果从第一帧就是已登录状态（无闪烁）。

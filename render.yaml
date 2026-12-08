@@ -17,6 +17,8 @@ services:
         value: "true"
       # 注意：免费层为临时文件系统，重新部署/休眠唤醒后 SQLite 数据会重置。
       # 需要持久化时升级付费实例并挂载 Persistent Disk 到 /app/Data。
+      # Data Protection 密钥环默认写入 /app/Data/keys，与数据库同卷持久化，
+      # 否则每次重建容器都会换密钥，所有用户被强制退出登录。
       - key: Database__Path
         value: /app/Data/curing-system.db
       - key: Curing__DbPath
