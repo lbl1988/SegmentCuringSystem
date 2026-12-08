@@ -155,10 +155,56 @@ body { background: #0b1220; color: #cfd8e3; margin: 0; }
 @keyframes pulse-red { 0%,100% { box-shadow: 0 0 10px rgba(239,68,68,.4); } 50% { box-shadow: 0 0 18px rgba(239,68,68,.8); } }
 
 /* KPI 行 */
+/* 已由新的 .kpi-grid 系统替代，保留兼容 */
 .kpi-row { display: flex; gap: 12px; justify-content: space-around; }
 .kpi { text-align: center; }
-.kpi-num { font-size: 1.6rem; font-weight: 700; color: #60a5fa; }
-.kpi-label { font-size: .8rem; color: #94a3b8; margin-top: 2px; }
+
+/* ===== KPI Grid · 6 种迷你图卡片 ===== */
+.kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 10px;
+}
+.kpi-card {
+    background: linear-gradient(180deg, #0f1c33 0%, #0a1428 100%);
+    border: 1px solid #1e3a5f;
+    border-radius: 6px;
+    padding: 10px 8px 8px;
+    text-align: center;
+    transition: border-color 0.2s, box-shadow 0.2s;
+}
+.kpi-card:hover {
+    border-color: #60a5fa;
+    box-shadow: 0 0 18px rgba(96, 165, 250, 0.15);
+}
+.kpi-chart-wrap {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    margin-bottom: 4px;
+    height: 88px;
+}
+.kpi-num {
+    font-size: 1.45rem;
+    font-weight: 700;
+    color: #60a5fa;
+    line-height: 1.1;
+}
+.kpi-unit { font-size: 0.7rem; font-weight: 400; color: #94a3b8; margin-left: 2px; }
+.kpi-label {
+    font-size: 0.72rem;
+    color: #94a3b8;
+    margin-top: 4px;
+    letter-spacing: 0.5px;
+}
+
+/* 中屏以下自适应：6 → 3 列 */
+@media (max-width: 1400px) {
+    .kpi-grid { grid-template-columns: repeat(3, 1fr); }
+}
+@media (max-width: 800px) {
+    .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+}
 .text-danger { color: #ef4444 !important; }
 .text-success { color: #22c55e !important; }
 .text-warning { color: #f59e0b !important; }
