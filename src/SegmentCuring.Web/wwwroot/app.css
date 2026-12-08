@@ -447,3 +447,55 @@ table tbody tr:hover td { color: #ffffff; }
     .lamp-grid { grid-template-columns: repeat(3, 1fr); }
     .site-map { grid-template-columns: repeat(3, 1fr); }
 }
+
+/* ===== 手机端适配 ===== */
+@media (max-width: 720px) {
+    /* 顶栏：品牌/用户/注销一行，导航单独一行横向滑动 */
+    .topbar { flex-wrap: wrap; gap: 8px 10px; padding: 8px 12px; }
+    .topbar .brand { font-size: 1rem; white-space: nowrap; }
+    .topnav {
+        order: 3; flex: 0 0 100%;
+        overflow-x: auto; -webkit-overflow-scrolling: touch;
+        padding-bottom: 2px; scrollbar-width: none;
+    }
+    .topnav::-webkit-scrollbar { display: none; }
+    .topnav a { white-space: nowrap; padding: 6px 10px; font-size: .85rem; }
+    .user-info { margin-left: auto; font-size: .8rem; }
+
+    .content { padding: 12px; }
+
+    /* 大屏：单列后取消跨列，否则会撑出隐式第二列把内容挤扁 */
+    .board-grid { grid-auto-rows: auto; }
+    .board-grid .board-cell { grid-column: auto !important; }
+    .board-cell { padding: 12px; }
+
+    .card-row { gap: 10px; }
+    .metric-card { min-width: 130px; padding: 12px 14px; }
+    .metric-value { font-size: 1.5rem; }
+    .panel { padding: 12px 14px; }
+
+    /* 未包滚动容器的表格：自身横向滚动，避免挤压换行 */
+    .panel > table { display: block; overflow-x: auto; width: max-content; min-width: 100%; white-space: nowrap; }
+    .table-scroll { overflow: auto; max-height: 60vh; -webkit-overflow-scrolling: touch; }
+    .table-scroll table { min-width: 640px; white-space: nowrap; }
+
+    .trend-svg { height: 200px; }
+    .alarm-item { flex-wrap: wrap; }
+    .alarm-time { margin-left: 0; width: 100%; }
+    .stage-row { flex-wrap: wrap; }
+    .stage-row .small { width: auto !important; text-align: left !important; }
+    .factory-svg-container { padding: 8px; overflow-x: auto; }
+    .ai-pipeline { flex-wrap: wrap; }
+}
+
+@media (max-width: 480px) {
+    .user-info { display: none; }
+    .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+    .kpi-chart-wrap { height: 74px; }
+    .kpi-num { font-size: 1.2rem; }
+    .metric-card { min-width: calc(50% - 5px); }
+    .chamber-metrics { gap: 12px; }
+    .chamber-metrics > div b { font-size: 1.1rem; }
+    .login-wrap { padding: 16px; }
+    .login-card { width: 100%; padding: 26px 20px; }
+}
