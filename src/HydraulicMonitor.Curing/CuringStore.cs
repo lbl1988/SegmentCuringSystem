@@ -19,7 +19,6 @@ public sealed class CuringStore
         {
             DataSource = dbPath,
             Mode = SqliteOpenMode.ReadWriteCreate,
-            Cache = SqliteCacheMode.Shared,
         }.ToString();
     }
 
@@ -41,6 +40,7 @@ public sealed class CuringStore
                 Stage INTEGER NOT NULL
             );
             CREATE INDEX IF NOT EXISTS IX_CuringCurve_Chamber_Ts ON CuringCurve(ChamberNo, TsUtc);
+            CREATE INDEX IF NOT EXISTS IX_CuringCurve_Chamber_Id ON CuringCurve(ChamberNo, Id DESC);
 
             CREATE TABLE IF NOT EXISTS CuringAlarm(
                 Id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -82,6 +82,8 @@ public sealed class CuringStore
                 StrengthEstimate REAL
             );
             CREATE INDEX IF NOT EXISTS IX_CuringSegment_Batch ON CuringSegment(BatchNo);
+            CREATE INDEX IF NOT EXISTS IX_CuringSegment_InAt ON CuringSegment(InAt DESC);
+            CREATE INDEX IF NOT EXISTS IX_CuringSegment_OutAt ON CuringSegment(OutAt);
 
             CREATE TABLE IF NOT EXISTS CuringRecipeConfig(
                 RecipeNo TEXT PRIMARY KEY,

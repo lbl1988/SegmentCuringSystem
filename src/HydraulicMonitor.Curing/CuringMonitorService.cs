@@ -340,7 +340,8 @@ public sealed class CuringMonitorService
         var now = DateTimeOffset.UtcNow;
         lock (_kpiLock)
         {
-            if (_kpiCache is not null && now - _kpiCacheAt < TimeSpan.FromSeconds(5))
+            // KPI 含全表聚合（累计/合格/平均峰值），10 秒缓存足以支撑大屏，同时避免每个 Circuit 频繁全表扫描。
+            if (_kpiCache is not null && now - _kpiCacheAt < TimeSpan.FromSeconds(10))
             {
                 return _kpiCache;
             }

@@ -131,6 +131,7 @@ public sealed class CuringChamberState
     private readonly object _pointsLock = new();
     private readonly object _alarmsLock = new();
     private readonly List<CurvePoint> _points = new();
+    private CurvePoint[]? _pointsSnapshot;
     private readonly List<CuringAlarmRow> _activeAlarms = new();
 
     public required string ChamberNo { get; init; }
@@ -143,7 +144,8 @@ public sealed class CuringChamberState
     /// <summary>曲线点快照（线程安全，返回副本）。</summary>
     public IReadOnlyList<CurvePoint> Points
     {
-        get { lock (_pointsLock) return _points.ToArray(); }
+        // 页面一次渲染可能多次读取 Points；缓存快照，仅在追加新点时失效，避免重复复制整条曲线。
+        get { lock (_pointsLock) return _pointsSnapshot ??= _points.ToArray(); }
     }
 
     public int PointCount
@@ -174,6 +176,7 @@ public sealed class CuringChamberState
         {
             _points.Add(point);
             if (_points.Count > capacity) _points.RemoveAt(0);
+            _pointsSnapshot = null;
         }
     }
 
