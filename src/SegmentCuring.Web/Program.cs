@@ -94,6 +94,21 @@ if (!app.Environment.IsDevelopment())
 }
 
 app.UseForwardedHeaders();
+
+// UptimeRobot 默认用 HEAD 探测站点存活；ASP.NET Core minimal API 只响应 GET，
+// 对 HEAD 返回 405 导致监控误报 DOWN。这里对所有 HEAD 短路返回 200（无 body），
+// 监控只看状态码，等价于存活探测。
+app.Use(async (ctx, next) =>
+{
+    if (HttpMethods.IsHead(ctx.Request.Method))
+    {
+        ctx.Response.StatusCode = StatusCodes.Status200OK;
+        ctx.Response.ContentLength = 0;
+        return;
+    }
+    await next();
+});
+
 app.UseStaticFiles();
 app.UseAntiforgery();
 
