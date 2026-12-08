@@ -39,7 +39,7 @@
     {
         _chambers = Curing.Chambers;
         _cts = new CancellationTokenSource();
-        _timer = new PeriodicTimer(TimeSpan.FromSeconds(3));
+        _timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
         _ = Loop(_cts.Token);
     }
 

@@ -2,7 +2,6 @@
 @implements IDisposable
 @inject CuringStore Store
 @inject CuringMonitorService Curing
-@inject CuringMonitorService Curing
 @inject CuringExportService Export
 @inject WebSession Session
 
@@ -101,7 +100,7 @@
     {
         await RefreshAll();
         _cts = new CancellationTokenSource();
-        _timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+        _timer = new PeriodicTimer(TimeSpan.FromSeconds(3));
         _ = Loop(_cts.Token);
     }
 
@@ -114,7 +113,7 @@
                 // 活动报警每 3 秒刷新；7 天历史每 30 秒刷新，避免每个客户端持续放大查询。
                 _active = await Store.QueryOpenAlarmsAsync();
                 _tick++;
-                if (_tick % 12 == 0) await RefreshHistory();
+                if (_tick % 10 == 0) await RefreshHistory();
                 await InvokeAsync(StateHasChanged);
             }
         }
@@ -140,7 +139,6 @@
             AuthService.Require(Session.Current, Permission.AcknowledgeAlarm);
             var user = Session.Current!.UserName;
             await Store.AckAlarmAsync(id, user, DateTimeOffset.UtcNow);
-            await Curing.RefreshActiveAlarmsAsync();
             _message = $"报警 #{id} 已由 {user} 确认。";
             _isError = false;
             await RefreshAll();

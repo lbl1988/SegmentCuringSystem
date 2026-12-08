@@ -351,7 +351,7 @@
     {
         await Refresh();
         _cts = new CancellationTokenSource();
-        _timer = new PeriodicTimer(TimeSpan.FromSeconds(3));
+        _timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
         _ = Loop(_cts.Token);
     }
 
@@ -386,8 +386,7 @@
             _selected = _chambers.First(c => c.ChamberNo == _selected.ChamberNo);
         }
 
-        // 读服务内存缓存，不再每个客户端每帧查一次报警表。
-        _alarms = Curing.ActiveAlarms;
+        _alarms = await Store.QueryOpenAlarmsAsync();
         _kpi = await Curing.GetKpiAsync();
         _lastUpdate = DateTime.Now.ToString("HH:mm:ss");
     }

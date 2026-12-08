@@ -16,7 +16,6 @@ public sealed class CuringMonitorService
     private readonly Dictionary<string, ChamberCompliance> _compliance = new(StringComparer.Ordinal);
     private readonly Dictionary<string, BatchTracker> _batches = new(StringComparer.Ordinal);
     private readonly List<CuringChamberState> _chambers = new();
-    private IReadOnlyList<CuringAlarmRow> _activeAlarms = Array.Empty<CuringAlarmRow>();
     private readonly object _lock = new();
     private readonly object _kpiLock = new();
     private int _tick;
@@ -41,12 +40,6 @@ public sealed class CuringMonitorService
     public IReadOnlyList<CuringChamberState> Chambers
     {
         get { lock (_lock) return _chambers.ToList(); }
-    }
-
-    /// <summary>当前活动报警（服务内存缓存，由轮询在状态变化时刷新，页面直接读取避免每个客户端每帧查库）。</summary>
-    public IReadOnlyList<CuringAlarmRow> ActiveAlarms
-    {
-        get { lock (_lock) return _activeAlarms; }
     }
 
     /// <summary>驱动名称（用于健康检查与页面展示）。</summary>
@@ -107,15 +100,6 @@ public sealed class CuringMonitorService
 
         _lastAttemptUtc = DateTimeOffset.UtcNow;
         await RegisterChambersAsync(snaps, online, ct);
-
-        try
-        {
-            await RefreshActiveAlarmsAsync(ct);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "初始化活动报警缓存失败");
-        }
     }
 
     /// <summary>推进一帧。tickSeconds 为真实经过秒数（2s）。</summary>
@@ -263,7 +247,6 @@ public sealed class CuringMonitorService
         }
 
         // 报警判定（在锁外执行 IO，状态机内部无锁但由单线程轮询调用）
-        var hadAlarmChange = false;
         foreach (var s in snaps)
         {
             if (!_compliance.TryGetValue(s.ChamberNo, out var comp)) continue;
@@ -272,11 +255,11 @@ public sealed class CuringMonitorService
             {
                 foreach (var tr in comp.EvaluateProcess(s, s.TimestampUtc))
                 {
-                    hadAlarmChange |= await ApplyTransitionAsync(tr, s.ChamberNo, s.TimestampUtc, comp, ct);
+                    await ApplyTransitionAsync(tr, s.ChamberNo, s.TimestampUtc, comp, ct);
                 }
                 foreach (var tr in comp.EvaluateSystem(true, s.TimestampUtc))
                 {
-                    hadAlarmChange |= await ApplyTransitionAsync(tr, s.ChamberNo, s.TimestampUtc, comp, ct);
+                    await ApplyTransitionAsync(tr, s.ChamberNo, s.TimestampUtc, comp, ct);
                 }
             }
             catch (Exception ex)
@@ -312,7 +295,7 @@ public sealed class CuringMonitorService
             }
         }
 
-        // 曲线降采样落盘：每 15 帧（约 45 秒）一次，减少免费实例的磁盘写入
+        // 曲线降采样落盘：每 15 帧（约 30 秒）一次
         _tick++;
         if (_tick % 15 == 0 && curvePoints.Count > 0)
         {
@@ -328,11 +311,7 @@ public sealed class CuringMonitorService
 
         try
         {
-            // 只在报警状态变化时查库；另外每 90 秒兜底同步一次（覆盖页面确认等外部变更）。
-            if (hadAlarmChange || _tick % 30 == 0)
-            {
-                await RefreshActiveAlarmsAsync(ct);
-            }
+            await RefreshActiveAlarmsAsync(ct);
         }
         catch (Exception ex)
         {
@@ -342,13 +321,12 @@ public sealed class CuringMonitorService
         Updated?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>从库刷新活动报警缓存并分配到各窑。</summary>
+    /// <summary>从库刷新活动报警并分配到各窑。</summary>
     public async Task<IReadOnlyList<CuringAlarmRow>> RefreshActiveAlarmsAsync(CancellationToken ct = default)
     {
         var rows = await _store.QueryOpenAlarmsAsync(ct);
         lock (_lock)
         {
-            _activeAlarms = rows;
             foreach (var st in _chambers)
             {
                 st.SetActiveAlarms(rows.Where(r => r.ChamberNo == st.ChamberNo));
@@ -362,9 +340,8 @@ public sealed class CuringMonitorService
         var now = DateTimeOffset.UtcNow;
         lock (_kpiLock)
         {
-            // KPI 含全表聚合（累计/合格/平均峰值），30 秒缓存可显著降低免费实例的 CPU；
-            // 大屏上的累计值本来就不需要秒级刷新。
-            if (_kpiCache is not null && now - _kpiCacheAt < TimeSpan.FromSeconds(30))
+            // KPI 含全表聚合（累计/合格/平均峰值），10 秒缓存足以支撑大屏，同时避免每个 Circuit 频繁全表扫描。
+            if (_kpiCache is not null && now - _kpiCacheAt < TimeSpan.FromSeconds(10))
             {
                 return _kpiCache;
             }
@@ -377,7 +354,7 @@ public sealed class CuringMonitorService
 
         var stats = await _store.QueryKpiStatsAsync(
             startUtc, startUtc.AddDays(1), ShanghaiTz.GetUtcOffset(today), 7, ct);
-        var activeAlarmCount = ActiveAlarms.Count;
+        var alarms = await _store.QueryOpenAlarmsAsync(ct);
 
         int active;
         lock (_lock)
@@ -391,7 +368,7 @@ public sealed class CuringMonitorService
             TodayOutput: stats.TodayOutput,
             TotalSegments: stats.TotalSegments,
             PassRate: Math.Round(passRate, 1),
-            ActiveAlarmCount: activeAlarmCount,
+            ActiveAlarmCount: alarms.Count,
             AvgPeakTemp: Math.Round(stats.AvgPeakTemp ?? 0, 1),
             DailyOutput: stats.DailyOutput);
 
@@ -553,7 +530,7 @@ public sealed class CuringMonitorService
         Updated?.Invoke(this, EventArgs.Empty);
     }
 
-    private async Task<bool> ApplyTransitionAsync(
+    private async Task ApplyTransitionAsync(
         AlarmTransition tr, string chamberNo, DateTimeOffset at,
         ChamberCompliance comp, CancellationToken ct)
     {
@@ -570,12 +547,10 @@ public sealed class CuringMonitorService
             {
                 await _store.ClearAlarmAsync(tr.AlarmCode, chamberNo, at, ct);
             }
-            return true;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "报警落库失败：{Code} {Chamber}", tr.AlarmCode, chamberNo);
-            return false;
         }
     }
 

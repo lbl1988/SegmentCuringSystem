@@ -25,9 +25,6 @@
 @code {
     private const double W = 1000;
     private const double H = 260;
-    // 单条曲线最多渲染 240 个点：600 点的 polyline 每帧都会产生大段属性 diff，
-    // 在免费实例/慢网络上会挤占导航等交互消息。
-    private const int MaxRenderPoints = 240;
 
     [Parameter] public IReadOnlyList<CurvePoint> Points { get; set; } = Array.Empty<CurvePoint>();
 
@@ -46,26 +43,15 @@
     private static string Build(IReadOnlyList<double> values, double min, double max)
     {
         if (values.Count == 0) return "";
-        var step = Math.Max(1, (int)Math.Ceiling(values.Count / (double)MaxRenderPoints));
-        var count = (values.Count + step - 1) / step;
-        var sb = new StringBuilder(count * 12);
+        var sb = new StringBuilder(values.Count * 12);
         // 按实际点数缩放，重启后少量点也能铺满横轴，而不是挤在左侧。
-        var denom = Math.Max(1, count - 1);
-        for (var i = 0; i < count; i++)
+        var denom = Math.Max(1, values.Count - 1);
+        for (var i = 0; i < values.Count; i++)
         {
-            var index = Math.Min(values.Count - 1, i * step);
             var x = i / (double)denom * W;
-            var ratio = Math.Clamp((values[index] - min) / (max - min), 0, 1);
+            var ratio = Math.Clamp((values[i] - min) / (max - min), 0, 1);
             var y = H - ratio * (H - 10) - 5;
             sb.Append(x.ToString("F1")).Append(',').Append(y.ToString("F1")).Append(' ');
-        }
-
-        // 采样步长可能跳过最新一个点，单独补到最右端，保证曲线末端与当前值一致。
-        if (Math.Min(values.Count - 1, (count - 1) * step) != values.Count - 1)
-        {
-            var ratio = Math.Clamp((values[^1] - min) / (max - min), 0, 1);
-            var y = H - ratio * (H - 10) - 5;
-            sb.Append(W.ToString("F1")).Append(',').Append(y.ToString("F1")).Append(' ');
         }
         return sb.ToString();
     }
