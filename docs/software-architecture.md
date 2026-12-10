@@ -19,7 +19,7 @@
 | 包管理 | Directory.Packages.props | 集中版本管理 |
 | 部署 | Docker + Render Blueprint | 健康检查 `/health` |
 
-> 说明：项目名仍沿用 `HydraulicMonitor.*` 前缀——本仓库是从液压监控系统拆分出来的，**只保留共享底层库 + 养护域 + 养护 Web**，液压业务代码不在本仓库。
+> 说明：项目名已统一为 `SegmentCuring.*`（原沿用上游 `HydraulicMonitor.*` 前缀）——本仓库是从液压监控系统拆分出来的，**只保留共享底层库 + 养护域 + 养护 Web**，液压业务代码不在本仓库。
 
 ---
 
@@ -28,11 +28,11 @@
 ```mermaid
 flowchart TD
     Web["SegmentCuring.Web<br/>Blazor Server · :8090"]
-    Curing["HydraulicMonitor.Curing<br/>养护域核心"]
-    App["HydraulicMonitor.Application<br/>认证 / 导出 / 归档"]
-    Infra["HydraulicMonitor.Infrastructure<br/>SQLite 仓储"]
-    Contracts["HydraulicMonitor.Contracts<br/>接口与数据契约"]
-    Domain["HydraulicMonitor.Domain<br/>报警状态机"]
+    Curing["SegmentCuring.Curing<br/>养护域核心"]
+    App["SegmentCuring.Application<br/>认证 / 导出 / 归档"]
+    Infra["SegmentCuring.Infrastructure<br/>SQLite 仓储"]
+    Contracts["SegmentCuring.Contracts<br/>接口与数据契约"]
+    Domain["SegmentCuring.Domain<br/>报警状态机"]
 
     Web --> Curing
     Web --> App
@@ -49,11 +49,11 @@ flowchart TD
 | 项目 | 职责 | 关键类型 |
 |---|---|---|
 | `SegmentCuring.Web` | 页面、REST API、DI 装配、托管服务、Excel 导出 | `Program.cs`、`Board.razor`、`CuringHostedService`、`CuringExportService` |
-| `HydraulicMonitor.Curing` | 养护领域：驱动抽象、四阶段模型、合规判定、强度推定、养护存储 | `ICuringDriver`、`S7CuringDriver`、`CuringSimulationDriver`、`CuringMonitorService`、`CuringStore`、`ChamberCompliance`、`CuringRuleSet`、`StrengthEstimator` |
-| `HydraulicMonitor.Domain` | 通用四态报警状态机与报警引擎（与液压系统共享） | `AlarmStateMachine`、`AlarmRule`、`AlarmTransition`、`AlarmEngine` |
-| `HydraulicMonitor.Contracts` | 用户/审计/PLC 接口与 DTO | `IAppUserRepository`、`IAuditLogRepository`、`UserRole`、`IPlcDriver`（液压侧保留） |
-| `HydraulicMonitor.Application` | 认证、密码哈希、用户管理、审计写入、导出与归档服务 | `AuthService`、`PasswordHasher`、`UserManagementService`、`ArchiveService` |
-| `HydraulicMonitor.Infrastructure` | SQLite 连接工厂、迁移、仓储实现 | `SqliteDatabase`、`SqliteAppUserRepository`、`SqliteAuditLogRepository` |
+| `SegmentCuring.Curing` | 养护领域：驱动抽象、四阶段模型、合规判定、强度推定、养护存储 | `ICuringDriver`、`S7CuringDriver`、`CuringSimulationDriver`、`CuringMonitorService`、`CuringStore`、`ChamberCompliance`、`CuringRuleSet`、`StrengthEstimator` |
+| `SegmentCuring.Domain` | 通用四态报警状态机与报警引擎（与液压系统共享） | `AlarmStateMachine`、`AlarmRule`、`AlarmTransition`、`AlarmEngine` |
+| `SegmentCuring.Contracts` | 用户/审计/PLC 接口与 DTO | `IAppUserRepository`、`IAuditLogRepository`、`UserRole`、`IPlcDriver`（液压侧保留） |
+| `SegmentCuring.Application` | 认证、密码哈希、用户管理、审计写入、导出与归档服务 | `AuthService`、`PasswordHasher`、`UserManagementService`、`ArchiveService` |
+| `SegmentCuring.Infrastructure` | SQLite 连接工厂、迁移、仓储实现 | `SqliteDatabase`、`SqliteAppUserRepository`、`SqliteAuditLogRepository` |
 
 > 本仓库**没有测试项目**；养护域的关键逻辑（状态机、合规条件）当前依赖手工验证。
 
@@ -164,7 +164,7 @@ stateDiagram-v2
 
 ### 5.3 与通用报警引擎的关系
 
-- `HydraulicMonitor.Domain.Alarms.AlarmEngine` 是液压侧的单设备聚合器（工艺报警 + 系统报警 + `PlcHealth`），**养护域未直接使用**。
+- `SegmentCuring.Domain.Alarms.AlarmEngine` 是液压侧的单设备聚合器（工艺报警 + 系统报警 + `PlcHealth`），**养护域未直接使用**。
 - 养护域用 `ChamberCompliance` 为**每窑 × 每条规则**各建一个 `AlarmStateMachine`，实现了同样的防抖语义。
 - 差异点：`ChamberCompliance` 对 `AlarmKind.System` 规则固定传 `false`，所以 `ALM-COMM-LOSS` 永不触发；通信失败只体现在日志与"无新数据"上。
 

@@ -5,15 +5,15 @@ VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{4D7A760A-2E57-42C2-8663-87D652CE6FF7}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HydraulicMonitor.Domain", "src\HydraulicMonitor.Domain\HydraulicMonitor.Domain.csproj", "{2A9656F5-E84D-408E-B4A2-3D0065799D00}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SegmentCuring.Domain", "src\SegmentCuring.Domain\SegmentCuring.Domain.csproj", "{2A9656F5-E84D-408E-B4A2-3D0065799D00}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HydraulicMonitor.Contracts", "src\HydraulicMonitor.Contracts\HydraulicMonitor.Contracts.csproj", "{072A1E67-72AF-46A4-A499-0D17802F5073}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SegmentCuring.Contracts", "src\SegmentCuring.Contracts\SegmentCuring.Contracts.csproj", "{072A1E67-72AF-46A4-A499-0D17802F5073}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HydraulicMonitor.Application", "src\HydraulicMonitor.Application\HydraulicMonitor.Application.csproj", "{71EDAAC0-5E7C-4357-97C8-0A13C2165130}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SegmentCuring.Application", "src\SegmentCuring.Application\SegmentCuring.Application.csproj", "{71EDAAC0-5E7C-4357-97C8-0A13C2165130}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HydraulicMonitor.Infrastructure", "src\HydraulicMonitor.Infrastructure\HydraulicMonitor.Infrastructure.csproj", "{57869F21-07DC-4A0D-BEC1-D4A38334BA83}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SegmentCuring.Infrastructure", "src\SegmentCuring.Infrastructure\SegmentCuring.Infrastructure.csproj", "{57869F21-07DC-4A0D-BEC1-D4A38334BA83}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "HydraulicMonitor.Curing", "src\HydraulicMonitor.Curing\HydraulicMonitor.Curing.csproj", "{8F70ECC2-E953-47DA-BF2B-0684D512DB59}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SegmentCuring.Curing", "src\SegmentCuring.Curing\SegmentCuring.Curing.csproj", "{8F70ECC2-E953-47DA-BF2B-0684D512DB59}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SegmentCuring.Web", "src\SegmentCuring.Web\SegmentCuring.Web.csproj", "{63210B6E-861A-44FC-B19E-633A8A14331F}"
 EndProject

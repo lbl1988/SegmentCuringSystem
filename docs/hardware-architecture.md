@@ -1,7 +1,7 @@
 # 管片养护系统 · PLC 硬件架构
 
 > 适用范围：`lbl1988/segmentCuringSystem`（main 分支，基线提交 `eebde87`，2026-12-08）
-> 事实来源：`src/HydraulicMonitor.Curing/S7CuringDriver.cs`、`src/SegmentCuring.Web/Program.cs`、`src/SegmentCuring.Web/appsettings.json`、`管片养护车间数据看板_方案_v1.0.md` 第 4.2 / 5.1 / 10 章
+> 事实来源：`src/SegmentCuring.Curing/S7CuringDriver.cs`、`src/SegmentCuring.Web/Program.cs`、`src/SegmentCuring.Web/appsettings.json`、`管片养护车间数据看板_方案_v1.0.md` 第 4.2 / 5.1 / 10 章
 > 标注约定：**【已实现】** 代码中可验证；**【方案要求】** 设计文档要求但代码未实现；**【建议】** 工程选型建议，需现场确认。
 
 ---

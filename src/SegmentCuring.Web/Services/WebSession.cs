@@ -1,7 +1,7 @@
-using HydraulicMonitor.Contracts.Auth;
+using SegmentCuring.Contracts.Auth;
 using System.Security.Claims;
 
-namespace HydraulicMonitor.Web.Services;
+namespace SegmentCuring.Web.Services;
 
 /// <summary>
 /// 浏览器连接（Circuit）级登录会话。Scoped 注册，每个连接独立。

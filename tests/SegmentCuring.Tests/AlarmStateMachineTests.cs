@@ -1,4 +1,4 @@
-using HydraulicMonitor.Domain.Alarms;
+using SegmentCuring.Domain.Alarms;
 using Xunit;
 
 namespace SegmentCuring.Tests;

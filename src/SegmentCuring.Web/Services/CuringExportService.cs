@@ -1,7 +1,7 @@
 using ClosedXML.Excel;
-using HydraulicMonitor.Curing;
+using SegmentCuring.Curing;
 
-namespace HydraulicMonitor.Web.Services;
+namespace SegmentCuring.Web.Services;
 
 /// <summary>养护报表导出（Excel）：管片档案 + 报警记录。</summary>
 public sealed class CuringExportService

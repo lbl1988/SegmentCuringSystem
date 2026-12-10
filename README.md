@@ -47,7 +47,7 @@ Curing__IpAddress=192.168.0.2
 └──────────────────────┬──────────────────────────────────┘
                        │
 ┌──────────────────────▼──────────────────────────────────┐
-│                HydraulicMonitor.Curing                   │
+│                SegmentCuring.Curing                   │
 │  ICuringDriver ─ CuringMonitorService ─ CuringStore    │
 │  ├─ CuringSimulationDriver（时间加速 x300，12 窑错峰） │
 │  └─ S7CuringDriver（DB100+i 每窑 32 字节大端解析）      │
@@ -86,11 +86,11 @@ Curing__IpAddress=192.168.0.2
 SegmentCuring.sln
 
 src/
-├─ HydraulicMonitor.Domain       # 报警引擎 / 状态机 / 规则集
-├─ HydraulicMonitor.Contracts    # 用户 / 审计 / PLC 接口契约
-├─ HydraulicMonitor.Application   # 认证 / 密码校验 / 会话
-├─ HydraulicMonitor.Infrastructure# SQLite 连接 / 用户与审计仓储
-├─ HydraulicMonitor.Curing        # ★ 养护核心业务域
+├─ SegmentCuring.Domain       # 报警引擎 / 状态机 / 规则集
+├─ SegmentCuring.Contracts    # 用户 / 审计 / PLC 接口契约
+├─ SegmentCuring.Application   # 认证 / 密码校验 / 会话
+├─ SegmentCuring.Infrastructure# SQLite 连接 / 用户与审计仓储
+├─ SegmentCuring.Curing        # ★ 养护核心业务域
 │   ├─ ICuringDriver.cs          # 驱动抽象（模拟 / S7 可切换）
 │   ├─ CuringSimulationDriver.cs # 12 窑时间加速 x300 错峰模拟
 │   ├─ S7CuringDriver.cs          # DB100+i 每窑 32 字节大端解析

@@ -31,7 +31,7 @@
 
 ### P0-2 报警重复与幽灵报警
 
-- **位置**：`src/HydraulicMonitor.Curing/CuringStore.cs`、`CuringMonitorService.cs`
+- **位置**：`src/SegmentCuring.Curing/CuringStore.cs`、`CuringMonitorService.cs`
 - **现象**：
   1. `CuringAlarm` 没有"同一窑 + 同一代码仅一条未恢复"的约束（液压侧 `AlarmEvent` 有部分唯一索引，养护侧漏了）。
   2. 重启后状态机全部回到 `Normal`，库里旧的 `ClearedAt IS NULL` 记录不会被清理；条件持续时会再插一条新记录。
@@ -55,7 +55,7 @@
 
 ### P0-5 全局单写连接被并发使用
 
-- **位置**：`src/HydraulicMonitor.Infrastructure/Database/SqliteDatabase.cs`
+- **位置**：`src/SegmentCuring.Infrastructure/Database/SqliteDatabase.cs`
 - **现象**：`WriterConnection` 为单例连接，`RunInTransactionAsync` 直接 `BeginTransaction`，没有串行化保护；调用方包括登录、审计、用户管理，均来自不同 Blazor Circuit 的线程池线程。
 - **影响**：并发登录或审计写入时出现"嵌套事务 / database is locked / 连接正在使用"等异常，表现为偶发登录失败。
 - **建议**：写路径加 `SemaphoreSlim(1,1)`，或每次写新建连接（WAL + busy_timeout 已具备）。

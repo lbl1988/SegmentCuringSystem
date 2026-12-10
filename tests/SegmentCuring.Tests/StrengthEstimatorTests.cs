@@ -1,4 +1,4 @@
-using HydraulicMonitor.Curing;
+using SegmentCuring.Curing;
 using Xunit;
 
 namespace SegmentCuring.Tests;

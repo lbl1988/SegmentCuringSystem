@@ -7,17 +7,17 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\HydraulicMonitor.Application\HydraulicMonitor.Application.csproj" />
-    <ProjectReference Include="..\HydraulicMonitor.Infrastructure\HydraulicMonitor.Infrastructure.csproj" />
-    <ProjectReference Include="..\HydraulicMonitor.Contracts\HydraulicMonitor.Contracts.csproj" />
-    <ProjectReference Include="..\HydraulicMonitor.Curing\HydraulicMonitor.Curing.csproj" />
+    <ProjectReference Include="..\SegmentCuring.Application\SegmentCuring.Application.csproj" />
+    <ProjectReference Include="..\SegmentCuring.Infrastructure\SegmentCuring.Infrastructure.csproj" />
+    <ProjectReference Include="..\SegmentCuring.Contracts\SegmentCuring.Contracts.csproj" />
+    <ProjectReference Include="..\SegmentCuring.Curing\SegmentCuring.Curing.csproj" />
   </ItemGroup>
 
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <RootNamespace>HydraulicMonitor.Web</RootNamespace>
+    <RootNamespace>SegmentCuring.Web</RootNamespace>
   </PropertyGroup>
 
 </Project>

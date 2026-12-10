@@ -14,8 +14,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\HydraulicMonitor.Domain\HydraulicMonitor.Domain.csproj" />
-    <ProjectReference Include="..\..\src\HydraulicMonitor.Curing\HydraulicMonitor.Curing.csproj" />
+    <ProjectReference Include="..\..\src\SegmentCuring.Domain\SegmentCuring.Domain.csproj" />
+    <ProjectReference Include="..\..\src\SegmentCuring.Curing\SegmentCuring.Curing.csproj" />
   </ItemGroup>
 
 </Project>

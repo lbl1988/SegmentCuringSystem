@@ -1,8 +1,8 @@
-using HydraulicMonitor.Curing;
+using SegmentCuring.Curing;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
-namespace HydraulicMonitor.Web.Services;
+namespace SegmentCuring.Web.Services;
 
 /// <summary>养护采集托管服务：每 2 秒推进一帧模拟/真实数据。</summary>
 public sealed class CuringHostedService : BackgroundService
