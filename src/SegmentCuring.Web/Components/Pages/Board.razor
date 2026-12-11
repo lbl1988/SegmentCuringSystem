@@ -128,12 +128,12 @@
             <div class="lamp-grid">
                 @foreach (var c in _chambers)
                 {
-                    <div class="lamp @LampClass(c)">
+                    <a class="lamp @LampClass(c)" href="/chambers/@c.ChamberNo" title="查看窑 @c.ChamberNo 详情">
                         <div class="lamp-no">@c.ChamberNo</div>
                         <div class="lamp-stage">@CuringMonitorService.StageName(c.Snapshot.Stage)</div>
                         <div class="lamp-temp">@c.Snapshot.TempC.ToString("F1")℃</div>
                         <span class="compliance-pill @ComplianceClass(c)" style="margin-top:4px;">@ComplianceText(c)</span>
-                    </div>
+                    </a>
                 }
             </div>
         </div>

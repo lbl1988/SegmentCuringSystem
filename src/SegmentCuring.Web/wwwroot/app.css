@@ -157,7 +157,10 @@ body { background: #0b1220; color: #cfd8e3; margin: 0; }
 .lamp {
     border-radius: 8px; padding: 10px 6px; text-align: center;
     background: #0a1428; border: 1px solid transparent;
+    display: block; text-decoration: none; cursor: pointer;
+    transition: transform .15s ease, filter .15s ease;
 }
+.lamp:hover { transform: translateY(-2px); filter: brightness(1.25); }
 .lamp-no { font-weight: 700; font-size: 1.15rem; }
 .lamp-stage { font-size: .75rem; opacity: .85; margin-top: 2px; }
 .lamp-temp { font-size: .9rem; margin-top: 2px; }
