@@ -1,4 +1,4 @@
-@* 蒸养窑数字孪生：双端窑门 + 一排 6 片管片，颜色随养护阶段变化 *@
+@* 蒸养窑数字孪生：双端卷帘门（上升开 / 下降关）+ 一排 6 片管片，颜色随养护阶段变化 *@
 <div class="twin @(Alarm ? "twin-alarm" : "") @(Chamber.Online ? "" : "twin-offline")">
     <svg class="twin-svg" viewBox="0 0 280 132" preserveAspectRatio="xMidYMid meet"
          role="img" aria-label="养护窑 @Chamber.ChamberNo 数字孪生">
@@ -7,6 +7,13 @@
                 <stop offset="0%" stop-color="#3b4a63" />
                 <stop offset="100%" stop-color="#1b2638" />
             </linearGradient>
+            <!-- 卷帘门导轨：门板只在这个开口内可见，上升时被裁掉 -->
+            <clipPath id="@($"dcl-{Id}")">
+                <rect x="15" y="32" width="13" height="64" rx="2" />
+            </clipPath>
+            <clipPath id="@($"dcr-{Id}")">
+                <rect x="252" y="32" width="13" height="64" rx="2" />
+            </clipPath>
         </defs>
 
         <!-- 窑体与保温层 -->
@@ -48,21 +55,33 @@
             <rect x="30" y="32" width="220" height="64" rx="6" fill="rgba(8,15,28,.6)" />
         }
 
-        <!-- 左窑门（绕左端铰链向外开） -->
-        <g class="door door-left @(Chamber.Snapshot.DoorClosed ? "" : "open")">
-            <rect x="15" y="32" width="13" height="64" rx="3" fill="#46536b" stroke="#64748b" />
-            <rect x="18" y="60" width="7" height="6" rx="2" fill="#94a3b8" />
+        <!-- 左卷帘门 -->
+        <g class="door door-left @(DoorOpenClass)">
+            <g clip-path="@($"url(#dcl-{Id})")">
+                <g class="door-move">
+                    <rect x="15" y="32" width="13" height="64" fill="#46536b" stroke="#64748b" />
+                    <path class="door-slats" d="M15 42h13M15 52h13M15 62h13M15 72h13M15 82h13" />
+                </g>
+            </g>
+            <rect x="14" y="24" width="15" height="4" rx="2" fill="#3b4a63" stroke="#4b5c76" />
+            <rect class="door-roll" x="14" y="28" width="15" height="4" rx="2" fill="#64748b" />
+            <circle class="door-lamp" cx="21" cy="18" r="3.4"
+                    fill="@(Chamber.Snapshot.DoorClosed ? "#dc2626" : "#22c55e")" />
         </g>
-        <circle class="door-lamp" cx="21" cy="26" r="3.4"
-                fill="@(Chamber.Snapshot.DoorClosed ? "#dc2626" : "#22c55e")" />
 
-        <!-- 右窑门（绕右端铰链向外开） -->
-        <g class="door door-right @(Chamber.Snapshot.DoorClosed ? "" : "open")">
-            <rect x="252" y="32" width="13" height="64" rx="3" fill="#46536b" stroke="#64748b" />
-            <rect x="255" y="60" width="7" height="6" rx="2" fill="#94a3b8" />
+        <!-- 右卷帘门 -->
+        <g class="door door-right @(DoorOpenClass)">
+            <g clip-path="@($"url(#dcr-{Id})")">
+                <g class="door-move">
+                    <rect x="252" y="32" width="13" height="64" fill="#46536b" stroke="#64748b" />
+                    <path class="door-slats" d="M252 42h13M252 52h13M252 62h13M252 72h13M252 82h13" />
+                </g>
+            </g>
+            <rect x="251" y="24" width="15" height="4" rx="2" fill="#3b4a63" stroke="#4b5c76" />
+            <rect class="door-roll" x="251" y="28" width="15" height="4" rx="2" fill="#64748b" />
+            <circle class="door-lamp" cx="259" cy="18" r="3.4"
+                    fill="@(Chamber.Snapshot.DoorClosed ? "#dc2626" : "#22c55e")" />
         </g>
-        <circle class="door-lamp" cx="259" cy="26" r="3.4"
-                fill="@(Chamber.Snapshot.DoorClosed ? "#dc2626" : "#22c55e")" />
 
         <!-- 风机（运行时旋转） -->
         <g class="twin-fan @(Chamber.Snapshot.FanRunning ? "spin" : "")"
@@ -103,9 +122,10 @@
 @code {
     [Parameter, EditorRequired] public CuringChamberState Chamber { get; set; } = default!;
 
-    // 多个窑在页面中共存，渐变 id 必须唯一
+    // 多个窑在页面中共存，渐变/裁剪 id 必须唯一
     private string Id => Chamber.ChamberNo;
     private bool Alarm => Chamber.HasActiveAlarm || Chamber.Snapshot.Fault;
+    private string DoorOpenClass => Chamber.Snapshot.DoorClosed ? "" : "open";
 
     /// <summary>管片颜色按阶段：静停灰、升温黄、恒温绿、降温红。</summary>
     private string StageColor => Chamber.Snapshot.Stage switch
