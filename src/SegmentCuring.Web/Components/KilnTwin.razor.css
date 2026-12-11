@@ -18,15 +18,29 @@
     opacity: .45;
 }
 
-/* 窑门：绕右侧铰链旋出 */
-.twin .door {
+/* 双端窑门：各自绕窑体端部铰链向外开；门灯绿=开 红=关 */
+.twin .door-left {
     transform-box: view-box;
-    transform-origin: 200px 30px;
+    transform-origin: 15px 32px;
     transition: transform .8s cubic-bezier(.4, 0, .2, 1);
 }
 
-.twin .door.open {
-    transform: rotate(-76deg);
+.twin .door-right {
+    transform-box: view-box;
+    transform-origin: 265px 32px;
+    transition: transform .8s cubic-bezier(.4, 0, .2, 1);
+}
+
+.twin .door-left.open {
+    transform: rotate(80deg);
+}
+
+.twin .door-right.open {
+    transform: rotate(-80deg);
+}
+
+.door-lamp {
+    transition: fill .4s;
 }
 
 /* 管片 */
@@ -61,9 +75,9 @@
 /* 空窑 / 离线提示（叠在窑体内部） */
 .twin-label {
     position: absolute;
-    left: 0;
-    width: 76%;
-    top: 47%;
+    left: 5%;
+    width: 90%;
+    top: 48%;
     transform: translateY(-50%);
     text-align: center;
     font-size: .72rem;
