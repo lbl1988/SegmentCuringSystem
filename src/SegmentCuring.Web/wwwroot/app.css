@@ -256,14 +256,18 @@ body { background: #0b1220; color: #cfd8e3; margin: 0; }
 .gantt-seg.current { background: #3b82f6; color: #fff; animation: gantt-blink 1.2s ease-in-out infinite; }
 @keyframes gantt-blink { 0%,100% { opacity: 1; } 50% { opacity: .65; } }
 
-/* ===== 窑区列表 ===== */
+/* ===== 窑区列表：一排 4 窑 × 3 排 ===== */
 .chamber-grid {
-    display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 14px;
 }
+@media (max-width: 1366px) { .chamber-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 992px)  { .chamber-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 620px)  { .chamber-grid { grid-template-columns: 1fr; } }
+
 .chamber-card {
     background: #111a2e; border: 1px solid #1e2d4a; border-radius: 10px;
-    padding: 16px; text-decoration: none; color: inherit;
+    padding: 12px; text-decoration: none; color: inherit;
     transition: transform .2s, box-shadow .2s, border-color .2s;
     display: block;
 }
@@ -274,13 +278,13 @@ body { background: #0b1220; color: #cfd8e3; margin: 0; }
 }
 .card-alarm { border-color: #ef4444; box-shadow: 0 0 12px rgba(239,68,68,.2); }
 .chamber-head { display: flex; justify-content: space-between; align-items: center; }
-.chamber-no { font-size: 1.4rem; font-weight: 700; color: #60a5fa; }
-.chamber-name { color: #94a3b8; font-size: .85rem; margin: 6px 0 10px; }
+.chamber-no { font-size: 1.25rem; font-weight: 700; color: #60a5fa; }
+.chamber-name { color: #94a3b8; font-size: .8rem; margin: 4px 0 8px; }
 .chamber-metrics {
-    display: flex; gap: 18px; margin-bottom: 10px;
+    display: flex; gap: 14px; margin-bottom: 8px;
 }
-.chamber-metrics > div b { font-size: 1.3rem; }
-.chamber-metrics > div small { display: block; font-size: .75rem; color: #94a3b8; }
+.chamber-metrics > div b { font-size: 1.15rem; }
+.chamber-metrics > div small { display: block; font-size: .72rem; color: #94a3b8; }
 
 /* 阶段徽章 */
 .stage-badge {
