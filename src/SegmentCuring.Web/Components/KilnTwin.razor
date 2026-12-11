@@ -1,0 +1,147 @@
+@* 蒸养窑数字孪生：窑门开合 + 管片在窑/温度色 + 蒸汽与风机动效 *@
+<div class="twin @(Alarm ? "twin-alarm" : "") @(Chamber.Online ? "" : "twin-offline")">
+    <svg class="twin-svg" viewBox="0 0 264 140" preserveAspectRatio="xMidYMid meet"
+         role="img" aria-label="养护窑 @Chamber.ChamberNo 数字孪生">
+        <defs>
+            <linearGradient id="@($"shell-{Id}")" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#3b4a63" />
+                <stop offset="100%" stop-color="#1b2638" />
+            </linearGradient>
+            <linearGradient id="@($"heat-{Id}")" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="@HeatColor" stop-opacity="0.34" />
+                <stop offset="100%" stop-color="@HeatColor" stop-opacity="0.06" />
+            </linearGradient>
+        </defs>
+
+        <!-- 窑体与保温层 -->
+        <rect x="6" y="16" width="196" height="100" rx="12"
+              fill="@($"url(#shell-{Id})")" stroke="#4b5c76" stroke-width="2" />
+        <rect x="12" y="22" width="184" height="88" rx="9" fill="none"
+              stroke="#5b6c86" stroke-width="1" stroke-dasharray="3 3" opacity="0.7" />
+
+        <!-- 内腔 + 温度余热 -->
+        <rect x="20" y="30" width="168" height="72" rx="6" fill="#080f1c" />
+        <rect x="20" y="30" width="168" height="72" rx="6" fill="@($"url(#heat-{Id})")" />
+
+        <!-- 蒸汽（蒸汽阀开启时） -->
+        @if (Chamber.Snapshot.SteamValveOpen)
+        {
+            <g class="twin-steam">
+                <path class="wisp w1" d="M78 96 q7 -10 0 -18 q-7 -9 0 -17" />
+                <path class="wisp w2" d="M110 98 q7 -11 0 -20 q-7 -9 0 -18" />
+                <path class="wisp w3" d="M142 96 q7 -10 0 -18 q-7 -9 0 -17" />
+            </g>
+        }
+
+        <!-- 在窑管片：3 列 × 2 排 -->
+        @for (var i = 0; i < 6; i++)
+        {
+            var x = 30 + (i % 3) * 50;
+            var y = 34 + (i / 3) * 34;
+            <g class="twin-seg @(i < SegmentCount ? "on" : "")" style="@($"--seg-color:{SegColor(i)}")">
+                <rect x="@x" y="@y" width="44" height="28" rx="7" />
+                <path class="seg-line" d="@($"M{x + 9} {y + 20} h26")" />
+            </g>
+        }
+
+        @if (SegmentCount == 0)
+        {
+            <g class="twin-empty-mark">
+                <circle cx="104" cy="66" r="3" fill="#64748b" />
+            </g>
+        }
+
+        <!-- 窑门（铰链在右侧，开门时向外旋出） -->
+        <rect x="184" y="26" width="20" height="80" rx="4" fill="none" stroke="#2b3a52" stroke-width="2" />
+        <g class="door @(Chamber.Snapshot.DoorClosed ? "" : "open")">
+            <rect x="186" y="30" width="14" height="72" rx="3" fill="#46536b" stroke="#64748b" />
+            <rect x="188" y="62" width="10" height="6" rx="2" fill="#94a3b8" />
+        </g>
+
+        <!-- 风机（运行时旋转） -->
+        <g class="twin-fan @(Chamber.Snapshot.FanRunning ? "spin" : "")"
+           transform="translate(178, 86)">
+            <circle r="7" fill="#0f1c2e" stroke="#3b4a63" />
+            <path d="M0 -5 L2.6 -1.4 L-2.6 -1.4 Z" />
+            <path d="M4.8 1.5 L0.9 2.7 L0.9 -2.7 Z" />
+            <path d="M-4.8 1.5 L-0.9 2.7 L-0.9 -2.7 Z" />
+        </g>
+
+        @if (!Chamber.Online)
+        {
+            <rect x="20" y="30" width="168" height="72" rx="6" fill="rgba(8,15,28,.6)" />
+        }
+    </svg>
+
+    @if (SegmentCount == 0)
+    {
+        <div class="twin-label">空窑 · 待装窑</div>
+    }
+    @if (!Chamber.Online)
+    {
+        <div class="twin-label twin-label-bad">通信中断</div>
+    }
+
+    <div class="twin-status">
+        <span class="chip @(Chamber.Snapshot.DoorClosed ? "chip-ok" : "chip-warn")">
+            窑门@(Chamber.Snapshot.DoorClosed ? "关闭" : "开启")
+        </span>
+        <span class="chip @(Chamber.Snapshot.SteamValveOpen ? "chip-ok" : "chip-idle")">
+            蒸汽阀@(Chamber.Snapshot.SteamValveOpen ? "开" : "关")
+        </span>
+        <span class="chip @(Chamber.Snapshot.FanRunning ? "chip-ok" : "chip-idle")">
+            风机@(Chamber.Snapshot.FanRunning ? "运行" : "停")
+        </span>
+        @if (Chamber.Snapshot.Fault)
+        {
+            <span class="chip chip-bad">设备故障</span>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public CuringChamberState Chamber { get; set; } = default!;
+
+    // 多个窑在页面中共存，渐变 id 必须唯一
+    private string Id => Chamber.ChamberNo;
+    private bool Alarm => Chamber.HasActiveAlarm || Chamber.Snapshot.Fault;
+    private double Temp => Chamber.Snapshot.TempC;
+    private string HeatColor => TempColor(Temp);
+
+    /// <summary>在窑管片数量：完成/出窑为 0，装窑阶段按进度递增，其余 6 片。</summary>
+    private int SegmentCount
+    {
+        get
+        {
+            var s = Chamber.Snapshot;
+            if (s.Stage == CuringStage.Completed) return 0;
+            var remain = s.StagePlannedMin - s.StageElapsedMin;
+            if (s.Stage == CuringStage.Cooling && remain <= 40 && !s.DoorClosed) return 0;
+            if (s.Stage == CuringStage.PreStop && s.StageElapsedMin < 20 && !s.DoorClosed)
+                return Math.Clamp((int)Math.Round(s.StageElapsedMin / 20.0 * 6), 0, 6);
+            return 6;
+        }
+    }
+
+    /// <summary>单块管片颜色：随窑温由冷蓝过渡到琥珀再到红，同窑略作明暗差以体现层次。</summary>
+    private string SegColor(int index)
+    {
+        var shift = (index % 3 - 1) * 8;
+        return TempColor(Temp + shift);
+    }
+
+    private static string TempColor(double t)
+    {
+        (int R, int G, int B) from, to;
+        double k;
+        if (t <= 32) { from = (56, 189, 248); to = (251, 191, 36); k = (t - 20) / 12; }
+        else if (t <= 55) { from = (251, 191, 36); to = (249, 115, 22); k = (t - 32) / 23; }
+        else { from = (249, 115, 22); to = (239, 68, 68); k = (t - 55) / 8; }
+
+        k = Math.Clamp(k, 0, 1);
+        var r = (int)Math.Round(from.R + (to.R - from.R) * k);
+        var g = (int)Math.Round(from.G + (to.G - from.G) * k);
+        var b = (int)Math.Round(from.B + (to.B - from.B) * k);
+        return $"rgb({r},{g},{b})";
+    }
+}

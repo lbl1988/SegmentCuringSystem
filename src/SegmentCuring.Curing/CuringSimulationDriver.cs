@@ -96,7 +96,7 @@ public sealed class CuringSimulationDriver : ICuringDriver
             var utc = DateTimeOffset.UtcNow;
             var phaseOffsetMin = (recipe.TotalMinutes * offsetRatio) % recipe.TotalMinutes;
             _roundStartUtc = utc.AddMinutes(-phaseOffsetMin);
-            _processMin = 0;
+            _processMin = phaseOffsetMin;   // 工艺进度也错峰，各窑处于不同阶段
         }
 
         public string ChamberNo { get; }
@@ -217,6 +217,11 @@ public sealed class CuringSimulationDriver : ICuringDriver
                     break;
             }
 
+            // 装窑 / 出窑窗口窑门开启，便于演示数字孪生的门体动作
+            var doorClosed = true;
+            if (stage == CuringStage.PreStop && elapsedInStage < 40) doorClosed = false;
+            else if (stage == CuringStage.Cooling && coolEnd - _processMin <= 40) doorClosed = false;
+
             return new CuringChamberSnapshot(
                 ChamberNo: ChamberNo,
                 Name: Name,
@@ -226,7 +231,7 @@ public sealed class CuringSimulationDriver : ICuringDriver
                 StageElapsedMin: (int)elapsedInStage,
                 StagePlannedMin: stagePlanned,
                 TempRateCPerHour: Math.Round(rate, 1),
-                DoorClosed: true,
+                DoorClosed: doorClosed,
                 FanRunning: stage == CuringStage.Cooling,
                 SteamValveOpen: stage is CuringStage.Heating or CuringStage.Holding,
                 Fault: false,

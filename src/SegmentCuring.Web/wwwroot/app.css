@@ -258,7 +258,7 @@ body { background: #0b1220; color: #cfd8e3; margin: 0; }
 
 /* ===== 窑区列表 ===== */
 .chamber-grid {
-    display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
     gap: 14px;
 }
 .chamber-card {

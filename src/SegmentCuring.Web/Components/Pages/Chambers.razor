@@ -16,6 +16,7 @@
                 <span class="stage-badge stage-@((int)c.Snapshot.Stage)">@CuringMonitorService.StageName(c.Snapshot.Stage)</span>
             </div>
             <div class="chamber-name">@c.Name · @c.Recipe.Name</div>
+            <KilnTwin Chamber="c" />
             <div class="chamber-metrics">
                 <div><b>@c.Snapshot.TempC.ToString("F1")</b><small>℃</small></div>
                 <div><b>@c.Snapshot.HumPct.ToString("F0")</b><small>%RH</small></div>
