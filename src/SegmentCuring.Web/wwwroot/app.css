@@ -539,18 +539,26 @@ table tbody tr:hover td { color: #ffffff; }
 .door-slats { fill: none; stroke: rgba(0, 0, 0, .35); stroke-width: 1.5; }
 .door-lamp { transition: fill .4s; }
 
-/* 管片（平铺片 + 钢筋笼） */
+/* 管片（3D 立体：弧面顶面 + 前侧厚度面 + 右端面 + 钢筋笼） */
 .twin-seg .seg-body {
     fill: #16243a; stroke: #24344f; stroke-width: 1; transition: fill .8s ease, stroke .8s ease;
 }
-/* 前侧厚度面：背光，比顶面暗，形成 3D 厚度 */
+/* 前侧厚度面：背光，比顶面暗 */
 .twin-seg .seg-front { fill: #0c1626; stroke: #1a2740; stroke-width: 1; transition: fill .8s ease; }
+/* 右端面（径向切口）：背光最暗 */
+.twin-seg .seg-side { fill: #070f1b; stroke: #142136; stroke-width: .8; transition: fill .8s ease; }
+/* 受光渐变叠加层 */
+.twin-seg .seg-sheen { stroke: none; pointer-events: none; }
+/* 前缘高光棱边 */
+.twin-seg .seg-edge { fill: none; stroke: rgba(255, 255, 255, .22); stroke-width: .7; stroke-linecap: round; }
 .twin-seg.on .seg-body {
     fill: var(--seg-color); stroke: rgba(255, 255, 255, .35);
     filter: drop-shadow(0 0 5px rgba(255, 150, 70, .3));
 }
-/* 厚度面用阶段色压暗，形成受光/背光的立体对比 */
-.twin-seg.on .seg-front { fill: var(--seg-color); filter: brightness(.55) saturate(1.15); }
+/* 三个面用不同明度拉开立体层次：顶面最亮、厚度面次之、端面最暗 */
+.twin-seg.on .seg-front { fill: var(--seg-color); filter: brightness(.6) saturate(1.15); }
+.twin-seg.on .seg-side { fill: var(--seg-color); filter: brightness(.38) saturate(.9); }
+.twin-seg.on .seg-edge { stroke: rgba(255, 255, 255, .5); }
 .twin-seg:not(.on) { opacity: .22; }
 .twin-seg:not(.on) .rebar { display: none; }
 
