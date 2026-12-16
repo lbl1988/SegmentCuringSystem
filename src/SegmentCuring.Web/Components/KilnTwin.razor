@@ -55,8 +55,6 @@
             @foreach (var p in _panels)
             {
                 <g class="twin-seg @(p.FillIndex < SegmentCount ? "on" : "")" style="@($"--seg-color:{StageColor}")">
-                    <!-- 顶面（受光薄条，体现厚度与进深） -->
-                    <polygon class="seg-top" points="@p.Top" />
                     <!-- 正面（混凝土主体） -->
                     <path class="seg-body" d="@p.Front" />
                     <!-- 受光渐变：左上高光、右下暗部 -->
@@ -190,15 +188,12 @@
     }
 
     // ===== 管片几何：6 片竖立排列，正面铺满窑内腔 =====
-    // 窑内腔为 x 42~238、y 52~120，6 片管片并排竖立，占满整个内腔正面；
-    // 顶面按窑体等距视角（进深 5,-3）画一条受光薄条体现厚度。
-    private const double LeftX = 42;         // 内腔左边界
-    private const double PanelW = 28.5;      // 单片宽度
-    private const double PanelGap = 5;       // 片间拼缝
+    // 内腔为 x 42~238，两端各留 8 的边距（避免贴住窑门），中间 6 片等宽等距排列。
+    private const double LeftX = 50;         // 首片左端（左侧留 8 的边距）
+    private const double PanelW = 25;        // 单片宽度
+    private const double PanelGap = 6;       // 片间拼缝
     private const double PanelTop = 56;      // 管片顶部 Y
-    private const double PanelH = 58;        // 管片高度（56~114，铺满内腔）
-    private const double DepthDx = 5;        // 顶面进深 X 偏移
-    private const double DepthDy = 3;        // 顶面进深 Y 偏移
+    private const double PanelH = 58;        // 管片高度（56~114）
     private const int PanelCount = 6;        // 一环 6 片
 
     private readonly Panel[] _panels = BuildPanels();
@@ -218,11 +213,6 @@
         var x1 = x0 + PanelW;
         var y0 = PanelTop;
         var y1 = y0 + PanelH;
-
-        // 顶面：受光薄条（向右上收进，体现厚度与进深）
-        var top = Pts(
-            (x0, y0), (x1, y0),
-            (x1 + DepthDx, y0 - DepthDy), (x0 + DepthDx, y0 - DepthDy));
 
         // 正面：铺满的混凝土面
         var front = $"M{F(x0)},{F(y0)} H{F(x1)} V{F(y1)} H{F(x0)} Z";
@@ -251,17 +241,13 @@
             (x0 + PanelW * 0.86, y0 + PanelH * 0.42),
         };
 
-        return new Panel(top, front, mainBars, ties, dots, fillIndex);
+        return new Panel(front, mainBars, ties, dots, fillIndex);
     }
-
-    private static string Pts(params (double X, double Y)[] points) =>
-        string.Join(" ", points.Select(p => $"{F(p.X)},{F(p.Y)}"));
 
     private static string F(double v) =>
         v.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
 
     private sealed record Panel(
-        string Top,
         string Front,
         List<string> MainBars,
         List<(double X1, double Y1, double X2, double Y2)> Ties,
