@@ -85,8 +85,6 @@
             @foreach (var s in _slabs)
             {
                 <g class="twin-seg @(s.FillIndex < SegmentCount ? "on" : "")" style="@($"--seg-color:{StageColor}")">
-                    <!-- 右端面（径向切口，背光最暗） -->
-                    <path class="seg-side" d="@s.Side" />
                     <!-- 前侧厚度面（随弧线弯曲，体现弧度与厚度） -->
                     <path class="seg-front" d="@s.Front" />
                     <!-- 顶面（混凝土主体，受光面） -->
@@ -222,18 +220,18 @@
     }
 
     // ===== 管片 3D 平铺几何：一排 6 片平放在窑底 =====
-    // 窑体是等距（isometric）视角，沿宽度方向是 X 轴，沿进深方向是 (DepthDx, -DepthDy)。
-    // 每片由「弧面顶面 + 前侧厚度面 + 右端面」三块面拼出立体感，
+    // 窑体是「正面 + 轻微俯视」的等距视角，地面进深方向是 (12, -7)，
+    // 管片沿用同一进深角，所以正视时只能看到顶面薄条和前面的厚度面，不会露出端面。
     // 前后缘用二次贝塞尔画出弧度，体现管片圆弧外形。
     private const double SlabW = 27;         // 单片宽度
     private const double SlabThick = 6;      // 管片厚度（前侧可见高度）
     private const double ColGap = 4;         // 片间距
-    private const double DepthDx = 14;       // 进深方向 X 偏移
-    private const double DepthDy = 13;       // 进深方向 Y 偏移（向上）
+    private const double DepthDx = 12;       // 进深方向 X 偏移（与窑底地面一致）
+    private const double DepthDy = 7;        // 进深方向 Y 偏移（与窑底地面一致）
     private const double LeftX = 48;         // 最左片起始 X
-    private const double FrontY = 106;       // 顶面前缘 Y
-    private const double BowFront = 2.8;     // 前缘弓高（弧度）
-    private const double BowBack = 1.9;      // 后缘弓高（弧度）
+    private const double FrontY = 110;       // 顶面前缘 Y
+    private const double BowFront = 1.6;     // 前缘弓高（弧度）
+    private const double BowBack = 1.0;      // 后缘弓高（弧度）
     private const int SlabCount = 6;         // 一排 6 片
 
     private readonly Slab[] _slabs = BuildSlabs();
@@ -268,24 +266,20 @@
             $"M{F(x0)},{F(yf)} Q{F(xm)},{F(yf + 2 * BowFront)} {F(x1)},{F(yf)} " +
             $"L{F(x1)},{F(yft)} Q{F(xm)},{F(yft + 2 * BowFront)} {F(x0)},{F(yft)} Z";
 
-        // 右端面：径向切口，连接前后缘右端
-        var side =
-            $"M{F(x1)},{F(yf)} L{F(xb1)},{F(yb)} L{F(xb1)},{F(yb + SlabThick)} L{F(x1)},{F(yft)} Z";
-
         // 前缘高光棱边
         var edge = $"M{F(x0)},{F(yf)} Q{F(xm)},{F(yf + 2 * BowFront)} {F(x1)},{F(yf)}";
 
         // 地面投影：顶面轮廓右下偏移，让管片"落"在窑底上
-        const double shadowDx = 3.2, shadowDy = 5.5;
+        const double shadowDx = 2.4, shadowDy = 4.0;
         var shadow =
             $"M{F(x0 + shadowDx)},{F(yf + shadowDy)} " +
             $"Q{F(xm + shadowDx)},{F(yf + 2 * BowFront + shadowDy)} {F(x1 + shadowDx)},{F(yf + shadowDy)} " +
             $"L{F(xb1 + shadowDx)},{F(yb + shadowDy)} " +
             $"Q{F(xm + DepthDx + shadowDx)},{F(yb + 2 * BowBack + shadowDy)} {F(xb0 + shadowDx)},{F(yb + shadowDy)} Z";
 
-        // 主筋 3 道：沿管片宽度方向的弧线，弓高随进深略减
-        var mainBars = new List<string>(3);
-        foreach (var d in new[] { 0.26, 0.52, 0.78 })
+        // 主筋 2 道：沿管片宽度方向的弧线
+        var mainBars = new List<string>(2);
+        foreach (var d in new[] { 0.3, 0.64 })
         {
             var ax = x0 + DepthDx * d;
             var bx = x1 + DepthDx * d;
@@ -296,7 +290,7 @@
 
         // 箍筋 3 道：径向短线，起止点跟随前后缘弧度
         var ties = new List<(double X1, double Y1, double X2, double Y2)>(3);
-        foreach (var u in new[] { 0.2, 0.5, 0.8 })
+        foreach (var u in new[] { 0.22, 0.5, 0.78 })
         {
             var sag = 1 - Math.Pow(2 * u - 1, 2);       // 抛物线弧高系数
             var tx = x0 + SlabW * u;
@@ -306,11 +300,11 @@
         // 绑扎点
         var dots = new List<(double X, double Y)>(2)
         {
-            (xm, yf - DepthDy * 0.26 + BowFront * 0.7),
-            (xm, yf - DepthDy * 0.78 + BowBack * 0.9),
+            (xm, yf - DepthDy * 0.3 + BowFront * 0.9),
+            (xm, yf - DepthDy * 0.64 + BowBack * 0.9),
         };
 
-        return new Slab(top, front, side, edge, shadow, mainBars, ties, dots, fillIndex);
+        return new Slab(top, front, edge, shadow, mainBars, ties, dots, fillIndex);
     }
 
     private static string F(double v) =>
@@ -319,7 +313,6 @@
     private sealed record Slab(
         string Top,
         string Front,
-        string Side,
         string Edge,
         string Shadow,
         List<string> MainBars,
