@@ -586,11 +586,6 @@ table tbody tr:hover td { color: #ffffff; }
     100% { opacity: 0; transform: translateY(-16px); }
 }
 
-/* 风机 */
-.twin-fan path { fill: #64748b; }
-.twin-fan.spin { animation: twin-spin 1.6s linear infinite; transform-box: fill-box; transform-origin: center; }
-@keyframes twin-spin { to { transform: rotate(360deg); } }
-
 /* 状态徽章 */
 .twin-status { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; font-size: .72rem; }
 .chip {
