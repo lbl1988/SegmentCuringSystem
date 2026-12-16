@@ -539,27 +539,23 @@ table tbody tr:hover td { color: #ffffff; }
 .door-slats { fill: none; stroke: rgba(0, 0, 0, .35); stroke-width: 1.5; }
 .door-lamp { transition: fill .4s; }
 
-/* 管片（3D 立体：弧面顶面 + 前侧厚度面 + 钢筋笼） */
+/* 管片（6 片竖立，正面铺满内腔 + 钢筋笼） */
 .twin-seg .seg-body {
     fill: #16243a; stroke: #24344f; stroke-width: 1; transition: fill .8s ease, stroke .8s ease;
 }
-/* 前侧厚度面：背光，比顶面暗 */
-.twin-seg .seg-front { fill: #0c1626; stroke: #1a2740; stroke-width: 1; transition: fill .8s ease; }
+/* 顶面薄条：受光面，比正面更亮 */
+.twin-seg .seg-top { fill: #0e1a2c; stroke: #1a2740; stroke-width: .6; opacity: .55; transition: fill .8s ease; }
 /* 受光渐变叠加层 */
 .twin-seg .seg-sheen { stroke: none; pointer-events: none; }
-/* 前缘高光棱边 */
-.twin-seg .seg-edge { fill: none; stroke: rgba(255, 255, 255, .22); stroke-width: .7; stroke-linecap: round; }
 .twin-seg.on .seg-body {
     fill: var(--seg-color); stroke: rgba(255, 255, 255, .35);
     filter: drop-shadow(0 0 5px rgba(255, 150, 70, .3));
 }
-/* 顶面最亮、厚度面次之，拉开立体层次 */
-.twin-seg.on .seg-front { fill: var(--seg-color); filter: brightness(.6) saturate(1.15); }
-.twin-seg.on .seg-edge { stroke: rgba(255, 255, 255, .5); }
+.twin-seg.on .seg-top { fill: var(--seg-color); opacity: 1; filter: brightness(1.3); }
 .twin-seg:not(.on) { opacity: .22; }
 .twin-seg:not(.on) .rebar { display: none; }
 
-/* 钢筋笼：纵向主筋（亮） + 径向箍筋（暗） + 绑扎点 */
+/* 钢筋笼：纵向主筋（亮） + 箍筋（暗） + 绑扎点 */
 .twin-seg .rebar .rebar-main {
     fill: none; stroke: #e2e8f0; stroke-width: 1.1; stroke-linecap: round; opacity: .95;
 }
@@ -567,9 +563,6 @@ table tbody tr:hover td { color: #ffffff; }
     stroke: #94a3b8; stroke-width: 1; stroke-linecap: round; opacity: .9;
 }
 .twin-seg .rebar circle { fill: #f1f5f9; }
-
-/* 管片地面投影：让每片管片"落"在窑底上，强化纵深 */
-.twin .slab-shadow { fill: rgba(0, 0, 0, .42); filter: blur(1.4px); }
 
 /* 空窑 / 离线提示（叠在窑体内部） */
 .twin-label {
