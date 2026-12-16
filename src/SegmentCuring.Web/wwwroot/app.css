@@ -529,7 +529,7 @@ table tbody tr:hover td { color: #ffffff; }
 /* 双端卷帘门：上升开启、下降关闭；门灯绿=开 红=关 */
 .twin .door-move { transition: transform .9s cubic-bezier(.4, 0, .2, 1); }
 .twin .door-left.open .door-move,
-.twin .door-right.open .door-move { transform: translateY(-66px); }
+.twin .door-right.open .door-move { transform: translateY(-94px); }
 
 /* 开门时帘片卷入顶部卷轴，卷轴体积变大 */
 .twin .door-roll { transition: height .9s cubic-bezier(.4, 0, .2, 1); }
@@ -539,15 +539,32 @@ table tbody tr:hover td { color: #ffffff; }
 .door-slats { fill: none; stroke: rgba(0, 0, 0, .35); stroke-width: 1.5; }
 .door-lamp { transition: fill .4s; }
 
-/* 管片 */
-.twin-seg rect { fill: #16243a; stroke: #24344f; stroke-width: 1; transition: fill .8s ease; }
-.twin-seg.on rect {
-    fill: var(--seg-color); stroke: rgba(255, 255, 255, .28);
-    filter: drop-shadow(0 0 4px rgba(255, 150, 70, .3));
+/* 管片（3D 立体 + 钢筋笼） */
+.twin-seg .seg-body {
+    fill: #16243a; stroke: #24344f; stroke-width: 1; transition: fill .8s ease, stroke .8s ease;
 }
+.twin-seg .seg-top { fill: #0e1a2c; stroke: none; opacity: .55; transition: fill .8s ease; }
+.twin-seg.on .seg-body {
+    fill: var(--seg-color); stroke: rgba(255, 255, 255, .3);
+    filter: drop-shadow(0 0 4px rgba(255, 150, 70, .28));
+}
+/* 顶面用阶段色提亮，形成 3D 受光面 */
+.twin-seg.on .seg-top { fill: var(--seg-color); opacity: 1; filter: brightness(1.18); }
 .twin-seg:not(.on) { opacity: .22; }
-.seg-line { fill: none; stroke: rgba(0, 0, 0, .28); stroke-width: 2; stroke-linecap: round; }
-.twin-seg:not(.on) .seg-line { display: none; }
+.twin-seg:not(.on) .rebar { display: none; }
+
+/* 钢筋笼脉络：纵向主筋 + 箍筋 */
+.twin-seg .rebar line,
+.twin-seg .rebar path {
+    fill: none; stroke: #c8d0db; stroke-width: 1.1; stroke-linecap: round;
+    opacity: .92;
+}
+/* 主筋高光 */
+.twin-seg .rebar line { stroke: #e2e8f0; }
+/* 箍筋 */
+.twin-seg .rebar path { stroke: #94a3b8; stroke-width: 1; }
+/* 绑扎点 */
+.twin-seg .rebar circle { fill: #f1f5f9; }
 
 /* 空窑 / 离线提示（叠在窑体内部） */
 .twin-label {
