@@ -78,15 +78,29 @@
             }
         </g>
 
-        <!-- 蒸汽（蒸汽阀开启时，叠在管片前方） -->
+        <!-- 蒸汽：沿管片拼缝升起（缝隙里才看得清），阀开时显示 -->
         @if (Chamber.Snapshot.SteamValveOpen)
         {
             <g class="twin-steam">
-                <path class="wisp w1" d="M104 100 q7 -10 0 -18 q-7 -9 0 -17" />
-                <path class="wisp w2" d="M150 102 q7 -11 0 -20 q-7 -9 0 -18" />
-                <path class="wisp w3" d="M196 100 q7 -10 0 -18 q-7 -9 0 -17" />
+                @for (int i = 0; i < _steamPaths.Length; i++)
+                {
+                    var delay = $"{i * 0.45:0.0}s";
+                    <path class="wisp-halo" d="@_steamPaths[i]" style="@($"animation-delay:{delay}")" />
+                    <path class="wisp-gap" d="@_steamPaths[i]" style="@($"animation-delay:{delay}")" />
+                }
             </g>
         }
+
+        <!-- 风机：窑内底部右侧，运行时叶片旋转 -->
+        <g class="twin-fan @(Chamber.Snapshot.FanRunning ? "run" : "")" transform="translate(232, 115)">
+            <circle class="fan-case" r="5" />
+            <g class="fan-blades">
+                <path d="M0 0 L0 -4.2 C1.9 -3.5 2.7 -1.5 2.3 0 Z" />
+                <path d="M0 0 L3.6 2.1 C2.3 3.6 0.4 3.7 -0.4 2.8 Z" />
+                <path d="M0 0 L-3.6 2.1 C-3.8 0.1 -2.7 -1.9 -1.1 -2.7 Z" />
+            </g>
+            <circle class="fan-hub" r="1" />
+        </g>
 
         @if (SegmentCount == 0)
         {
@@ -193,8 +207,26 @@
     private const double PanelW = 25;        // 单片宽度
     private const double PanelGap = 6;       // 片间拼缝
     private const double PanelTop = 56;      // 管片顶部 Y
-    private const double PanelH = 58;        // 管片高度（56~114）
+    private const double PanelH = 54;        // 管片高度（56~110，底部留出风机位置）
     private const int PanelCount = 6;        // 一环 6 片
+
+    // 蒸汽：每道拼缝中心一根上升的汽柱
+    private static readonly string[] _steamPaths = BuildSteamPaths();
+
+    private static string[] BuildSteamPaths()
+    {
+        var paths = new string[PanelCount - 1];
+        for (int c = 0; c < PanelCount - 1; c++)
+        {
+            // 拼缝中心：下一片左端再减半个缝宽
+            var xc = LeftX + (c + 1) * PanelW + c * PanelGap + PanelGap / 2;
+            var sb = new System.Text.StringBuilder($"M{F(xc)},112");
+            for (int k = 0; k < 4; k++)
+                sb.Append($" q{F((k % 2 == 0 ? 1 : -1) * 2.2)},-7.5 0,-15");
+            paths[c] = sb.ToString();
+        }
+        return paths;
+    }
 
     private readonly Panel[] _panels = BuildPanels();
 
