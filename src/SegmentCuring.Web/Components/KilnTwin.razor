@@ -1,4 +1,4 @@
-@* 蒸养窑数字孪生（3D 立体版）：带透视的窑体 + 一排 6 片带钢筋笼的管片，颜色随养护阶段变化 *@
+@* 蒸养窑数字孪生（3D 立体版）：带透视的窑体 + 6 片平铺在窑底、带钢筋笼的管片，颜色随养护阶段变化 *@
 <div class="twin @(Alarm ? "twin-alarm" : "") @(Chamber.Online ? "" : "twin-offline")">
     <svg class="twin-svg" viewBox="0 0 300 152" preserveAspectRatio="xMidYMid meet"
          role="img" aria-label="养护窑 @Chamber.ChamberNo 数字孪生">
@@ -66,33 +66,41 @@
             </g>
         }
 
-        <!-- 在窑管片：一排 6 片，每片带 3D 厚度与钢筋笼 -->
-        @for (var i = 0; i < 6; i++)
-        {
-            var x = 46 + i * 31;
-            <g class="twin-seg @(i < SegmentCount ? "on" : "")" style="@($"--seg-color:{StageColor}")">
-                <!-- 管片顶面（3D 厚度） -->
-                <polygon class="seg-top" points="@($"{x},60 {x + 25},60 {x + 29},55 {x + 4},55")" />
-                <!-- 管片正面（混凝土） -->
-                <rect class="seg-body" x="@x" y="60" width="25" height="52" rx="3" />
-                <!-- 钢筋笼脉络：纵向主筋（水平） + 箍筋（竖向带拱顶） -->
-                <g class="rebar" filter="@($"url(#rebar-glow-{Id})")">
-                    <!-- 纵向主筋 4 根 -->
-                    <line x1="@(x + 3)" y1="69" x2="@(x + 22)" y2="69" />
-                    <line x1="@(x + 3)" y1="80" x2="@(x + 22)" y2="80" />
-                    <line x1="@(x + 3)" y1="91" x2="@(x + 22)" y2="91" />
-                    <line x1="@(x + 3)" y1="102" x2="@(x + 22)" y2="102" />
-                    <!-- 箍筋 3 道，顶部微拱（模拟管片弧形） -->
-                    <path d="@($"M{x + 6} 106 V71 q3 -6 6.5 -2 V106")" />
-                    <path d="@($"M{x + 12.5} 106 V66 q0 -3 0 0 V106")" />
-                    <path d="@($"M{x + 19} 106 V71 q-3.5 -4 -6.5 2 V106")" />
-                    <!-- 绑扎点 -->
-                    <circle cx="@(x + 6)" cy="80" r="0.9" /><circle cx="@(x + 6)" cy="91" r="0.9" />
-                    <circle cx="@(x + 12.5)" cy="80" r="0.9" /><circle cx="@(x + 12.5)" cy="91" r="0.9" />
-                    <circle cx="@(x + 19)" cy="80" r="0.9" /><circle cx="@(x + 19)" cy="91" r="0.9" />
+        <!-- 管片地面投影：先画所有投影，让每片管片"落"在窑底上，强化立体感 -->
+        <g class="slab-shadows">
+            @foreach (var s in _slabs)
+            {
+                <path class="slab-shadow" d="@s.Shadow" />
+            }
+        </g>
+
+        <!-- 在窑管片：一排 6 片平铺在窑底，带厚度侧面与钢筋笼 -->
+        <g class="twin-slabs">
+            @foreach (var s in _slabs)
+            {
+                <g class="twin-seg @(s.FillIndex < SegmentCount ? "on" : "")" style="@($"--seg-color:{StageColor}")">
+                    <!-- 前侧厚度面（背光，颜色更深） -->
+                    <polygon class="seg-front" points="@s.Front" />
+                    <!-- 顶面（混凝土主体，受光） -->
+                    <polygon class="seg-body" points="@s.Top" />
+                    <!-- 钢筋笼：纵向主筋（沿管片弧向） + 径向箍筋 + 绑扎点 -->
+                    <g class="rebar" filter="@($"url(#rebar-glow-{Id})")">
+                        @foreach (var d in s.MainBars)
+                        {
+                            <path class="rebar-main" d="@d" />
+                        }
+                        @foreach (var t in s.Ties)
+                        {
+                            <line class="rebar-tie" x1="@t.X1" y1="@t.Y1" x2="@t.X2" y2="@t.Y2" />
+                        }
+                        @foreach (var dot in s.Dots)
+                        {
+                            <circle cx="@dot.X" cy="@dot.Y" r="0.9" />
+                        }
+                    </g>
                 </g>
-            </g>
-        }
+            }
+        </g>
 
         @if (SegmentCount == 0)
         {
@@ -200,4 +208,91 @@
             return 6;
         }
     }
+
+    // ===== 管片平铺几何：6 片平放在窑底，一排 6 片 =====
+    // 窑体是等距（isometric）视角，所以平铺的顶面画成平行四边形：
+    // 沿宽度方向是 X 轴，沿进深方向是 (DepthDx, -DepthDy)。
+    private const double SlabW = 27;         // 单片宽度
+    private const double SlabThick = 6;      // 管片厚度（前侧可见高度）
+    private const double ColGap = 4;         // 片间距
+    private const double DepthDx = 14;       // 进深方向 X 偏移
+    private const double DepthDy = 13;       // 进深方向 Y 偏移（向上）
+    private const double LeftX = 48;         // 最左片起始 X
+    private const double FrontY = 108;       // 顶面前缘 Y
+    private const double ArcBow = 1.8;       // 主筋弓高，体现管片弧度
+    private const int SlabCount = 6;         // 一排 6 片
+
+    private readonly Slab[] _slabs = BuildSlabs();
+
+    private static Slab[] BuildSlabs()
+    {
+        var list = new List<Slab>(SlabCount);
+        // 一排从左到右平铺，装窑进度也按从左到右依次点亮
+        for (int c = 0; c < SlabCount; c++)
+            list.Add(BuildSlab(c, c));
+        return list.ToArray();
+    }
+
+    private static Slab BuildSlab(int col, int fillIndex)
+    {
+        var x0 = LeftX + col * (SlabW + ColGap);
+        var x1 = x0 + SlabW;
+        var yf = FrontY;                              // 顶面前缘 Y
+        var yb = yf - DepthDy;                        // 顶面后缘 Y
+        var xb0 = x0 + DepthDx;                       // 后缘左端 X
+        var xb1 = x1 + DepthDx;                       // 后缘右端 X
+
+        // 顶面：前缘 → 后缘的平行四边形
+        var top = Pts((x0, yf), (x1, yf), (xb1, yb), (xb0, yb));
+
+        // 前侧厚度面
+        var front = Pts((x0, yf), (x1, yf), (x1, yf + SlabThick), (x0, yf + SlabThick));
+
+        // 地面投影：顶面轮廓整体右下偏移，作为落在窑底上的影子
+        var shadow = Pts(
+            (x0 + 3, yf + 5), (x1 + 3, yf + 5),
+            (xb1 + 3, yb + 5), (xb0 + 3, yb + 5));
+
+        // 主筋 3 道：沿管片宽度方向，带弓高体现弧度
+        var mainBars = new List<string>(3);
+        foreach (var d in new[] { 0.26, 0.52, 0.78 })
+        {
+            var ax = x0 + DepthDx * d;
+            var bx = x1 + DepthDx * d;
+            var ay = yf - DepthDy * d;
+            mainBars.Add($"M{F(ax)},{F(ay)} Q{F((ax + bx) / 2)},{F(ay + ArcBow)} {F(bx)},{F(ay)}");
+        }
+
+        // 箍筋 3 道：沿进深方向的短线，与主筋交叉成钢筋网
+        var ties = new List<(double X1, double Y1, double X2, double Y2)>(3);
+        foreach (var u in new[] { 0.2, 0.5, 0.8 })
+        {
+            var tx = x0 + SlabW * u;
+            ties.Add((tx, yf, tx + DepthDx, yb));
+        }
+
+        // 绑扎点
+        var dots = new List<(double X, double Y)>(2)
+        {
+            (x0 + SlabW * 0.5, yf - DepthDy * 0.26),
+            (x0 + SlabW * 0.5, yf - DepthDy * 0.78),
+        };
+
+        return new Slab(top, front, shadow, mainBars, ties, dots, fillIndex);
+    }
+
+    private static string Pts(params (double X, double Y)[] points) =>
+        string.Join(" ", points.Select(p => $"{F(p.X)},{F(p.Y)}"));
+
+    private static string F(double v) =>
+        v.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
+
+    private sealed record Slab(
+        string Top,
+        string Front,
+        string Shadow,
+        List<string> MainBars,
+        List<(double X1, double Y1, double X2, double Y2)> Ties,
+        List<(double X, double Y)> Dots,
+        int FillIndex);
 }

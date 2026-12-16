@@ -539,32 +539,32 @@ table tbody tr:hover td { color: #ffffff; }
 .door-slats { fill: none; stroke: rgba(0, 0, 0, .35); stroke-width: 1.5; }
 .door-lamp { transition: fill .4s; }
 
-/* 管片（3D 立体 + 钢筋笼） */
+/* 管片（平铺片 + 钢筋笼） */
 .twin-seg .seg-body {
     fill: #16243a; stroke: #24344f; stroke-width: 1; transition: fill .8s ease, stroke .8s ease;
 }
-.twin-seg .seg-top { fill: #0e1a2c; stroke: none; opacity: .55; transition: fill .8s ease; }
+/* 前侧厚度面：背光，比顶面暗，形成 3D 厚度 */
+.twin-seg .seg-front { fill: #0c1626; stroke: #1a2740; stroke-width: 1; transition: fill .8s ease; }
 .twin-seg.on .seg-body {
-    fill: var(--seg-color); stroke: rgba(255, 255, 255, .3);
-    filter: drop-shadow(0 0 4px rgba(255, 150, 70, .28));
+    fill: var(--seg-color); stroke: rgba(255, 255, 255, .35);
+    filter: drop-shadow(0 0 5px rgba(255, 150, 70, .3));
 }
-/* 顶面用阶段色提亮，形成 3D 受光面 */
-.twin-seg.on .seg-top { fill: var(--seg-color); opacity: 1; filter: brightness(1.18); }
+/* 厚度面用阶段色压暗，形成受光/背光的立体对比 */
+.twin-seg.on .seg-front { fill: var(--seg-color); filter: brightness(.55) saturate(1.15); }
 .twin-seg:not(.on) { opacity: .22; }
 .twin-seg:not(.on) .rebar { display: none; }
 
-/* 钢筋笼脉络：纵向主筋 + 箍筋 */
-.twin-seg .rebar line,
-.twin-seg .rebar path {
-    fill: none; stroke: #c8d0db; stroke-width: 1.1; stroke-linecap: round;
-    opacity: .92;
+/* 钢筋笼：纵向主筋（亮） + 径向箍筋（暗） + 绑扎点 */
+.twin-seg .rebar .rebar-main {
+    fill: none; stroke: #e2e8f0; stroke-width: 1.1; stroke-linecap: round; opacity: .95;
 }
-/* 主筋高光 */
-.twin-seg .rebar line { stroke: #e2e8f0; }
-/* 箍筋 */
-.twin-seg .rebar path { stroke: #94a3b8; stroke-width: 1; }
-/* 绑扎点 */
+.twin-seg .rebar .rebar-tie {
+    stroke: #94a3b8; stroke-width: 1; stroke-linecap: round; opacity: .9;
+}
 .twin-seg .rebar circle { fill: #f1f5f9; }
+
+/* 管片地面投影：让每片管片"落"在窑底上，强化纵深 */
+.twin .slab-shadow { fill: rgba(0, 0, 0, .42); filter: blur(1.4px); }
 
 /* 空窑 / 离线提示（叠在窑体内部） */
 .twin-label {
