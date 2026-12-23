@@ -609,3 +609,40 @@ table tbody tr:hover td { color: #ffffff; }
 .chip-warn { background: rgba(245, 158, 11, .16); color: #fcd34d; border-color: rgba(245, 158, 11, .4); }
 .chip-idle { background: #1b2739; color: #94a3b8; border-color: #2a3a54; }
 .chip-bad { background: rgba(239, 68, 68, .16); color: #fca5a5; border-color: rgba(239, 68, 68, .4); }
+
+
+/* 操作总览：中性色承载常态，强调异常和数据新鲜度。 */
+.board-heading { display:flex; justify-content:space-between; align-items:center; gap:20px; margin:4px 0 18px; }
+.board-heading h1 { color:#f1f5f9; font-size:1.55rem; margin:3px 0; font-weight:700; }
+.board-heading p { color:#aabbd0; font-size:.86rem; margin:0; }
+.board-eyebrow { color:#83a7c7; font-size:.67rem; letter-spacing:.16em; font-weight:700; }
+.board-freshness { display:flex; flex-wrap:wrap; gap:5px 14px; justify-content:flex-end; align-items:center; color:#b8c6d6; font-size:.78rem; }
+.board-freshness strong { color:#c5d8e6; background:#233748; border:1px solid #456279; border-radius:5px; padding:5px 9px; }
+.board-freshness.is-stale strong { color:#ffe4a6; background:#594218; border-color:#d69a32; }
+.stale-notice { border:1px solid #d69a32; background:#44351b; color:#ffe4a6; padding:10px 14px; border-radius:6px; margin-bottom:14px; }
+.overview-metrics { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:10px; margin-bottom:12px; }
+.overview-metric { display:flex; flex-direction:column; gap:5px; min-width:0; padding:15px; background:#142237; border:1px solid #304256; border-radius:7px; color:#b8c6d6; text-decoration:none; font-size:.8rem; }
+.overview-metric strong { color:#f1f5f9; font-size:1.65rem; font-variant-numeric:tabular-nums; line-height:1.2; }
+.overview-metric small { color:#aabbd0; font-size:.72rem; font-weight:400; }
+.overview-metric.has-alarm { border-color:#e36e6e; background:#40252b; }
+.overview-metric.has-alarm strong { color:#ffc2c2; }
+.overview-metric:hover { color:#fff; }
+.board-cell { background:#142237; border-color:#304256; }
+.board-cell::before, .board-cell::after { display:none; }
+.board-title { color:#e4edf5; letter-spacing:0; border-color:#304256; display:flex; justify-content:space-between; gap:8px; }
+.board-title a { color:#91bddc; font-size:.75rem; text-decoration:none; }
+.lamp-green { color:#d3e1ec; border-color:#526779; box-shadow:none; }
+.lamp-gray { color:#b3c0cd; border-color:#617182; }
+.lamp-red { animation:none; }
+.compliance-neutral { color:#c5d6e3; background:#263b4d; }
+.gantt-seg.done { background:#527187; color:#fff; }
+.gantt-seg.current, .ai-pipeline-node.active { animation:none; }
+a:focus-visible, button:focus-visible { outline:3px solid #a9d7ff; outline-offset:3px; }
+@media (max-width:1200px) { .overview-metrics { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+@media (max-width:720px) {
+  .board-heading { align-items:flex-start; flex-direction:column; gap:10px; }
+  .board-freshness { justify-content:flex-start; }
+  .overview-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .board-grid > .board-cell[style*="span 2"] { grid-column:auto !important; }
+}
+@media (prefers-reduced-motion:reduce) { *, *::before, *::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; } }

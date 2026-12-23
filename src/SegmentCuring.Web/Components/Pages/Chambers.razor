@@ -15,7 +15,7 @@
                 <span class="chamber-no">@c.ChamberNo</span>
                 <span class="stage-badge stage-@((int)c.Snapshot.Stage)">@CuringMonitorService.StageName(c.Snapshot.Stage)</span>
             </div>
-            <div class="chamber-name">@c.Name · @c.Recipe.Name</div>
+            <div class="chamber-name">@c.Name · @c.Recipe.Name · @(!c.Online ? "离线" : c.HasActiveAlarm ? "有活动报警" : "在线")</div>
             <KilnTwin Chamber="c" />
             <div class="chamber-metrics">
                 <div><b>@c.Snapshot.TempC.ToString("F1")</b><small>℃</small></div>
