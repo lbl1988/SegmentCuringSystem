@@ -11,7 +11,7 @@
     <div class="alert @(_isError ? "alert-danger" : "alert-success") py-2 small">@_message</div>
 }
 
-<div class="panel">
+<div class="panel user-list-panel">
     <div class="panel-title">用户列表</div>
     <table class="table table-sm table-hover">
         <thead><tr><th>用户名</th><th>显示名</th><th>角色</th><th>启用</th><th>失败次数</th><th>锁定至</th><th>最近登录</th><th>操作</th></tr></thead>
@@ -67,7 +67,7 @@
     </div>
 }
 
-<div class="panel" style="max-width:860px">
+<div class="panel user-create-panel">
     <div class="panel-title">新建用户</div>
     <div class="row g-2 align-items-end">
         <div class="col-md-3"><label class="form-label small mb-1">用户名</label><input class="form-control" @bind="_newUserName" /></div>

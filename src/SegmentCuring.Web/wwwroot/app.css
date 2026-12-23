@@ -813,3 +813,34 @@ table tbody tr:hover { background:#193c50; }
 .grid-line { stroke:var(--curing-border); }
 .line-pressure { stroke:#83c8ed; }
 .line-temp { stroke:#ffad76; }
+
+/* 大屏按可用视口分配空间，内容较多时保持自然滚动。 */
+@media (min-width: 721px) {
+    .content:has(> .panel), .content:has(> .chamber-grid), .content:has(> .reference-board) {
+        display:flex;
+        flex-direction:column;
+        min-height:calc(100vh - 56px);
+        min-height:calc(100dvh - 56px);
+    }
+    .content:has(> .panel) > .panel:last-child { flex:1 0 auto; }
+    .content:has(> .user-list-panel) > .user-list-panel { flex:1 0 auto; }
+    .content:has(> .user-list-panel) > .panel:last-child { flex:0 0 auto; }
+    .recipe-panel { display:flex; flex-direction:column; }
+    .recipe-panel .table { flex:1 0 auto; }
+    .recipe-panel > .btn { align-self:flex-start; }
+    .recipe-fields > div:not(:last-child) { flex:1 1 180px; }
+    .recipe-fields > div:last-child { flex:0 0 auto; }
+    .table-scroll { max-height:clamp(350px, calc(100vh - 275px), 1100px); max-height:clamp(350px, calc(100dvh - 275px), 1100px); }
+    .reference-board { display:flex; flex:1 0 auto; flex-direction:column; }
+    .reference-board .board-grid { flex:1 0 auto; grid-template-rows:minmax(220px, 1fr) minmax(175px, .8fr) minmax(260px, 1.2fr); }
+}
+@media (min-width: 721px) and (max-width: 1200px) {
+    .reference-board .board-grid { grid-template-rows:none; }
+}
+@media (max-width: 720px) {
+    .recipe-fields { align-items:stretch !important; }
+    .recipe-fields > div:not(:last-child) { flex:1 1 140px; min-width:0; }
+    .recipe-fields > div:last-child { flex-basis:100%; }
+    .recipe-panel > table { max-width:100%; }
+    .recipe-panel > table th, .recipe-panel > table td { min-width:100px; }
+}

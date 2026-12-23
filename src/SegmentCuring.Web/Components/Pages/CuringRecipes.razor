@@ -21,8 +21,8 @@
     <div class="alert @(_isError ? "alert-danger" : "alert-success") py-2 small">@_message</div>
 }
 
-<div class="panel" style="max-width:1100px">
-    <div class="d-flex gap-3 align-items-end mb-3">
+<div class="panel recipe-panel">
+    <div class="d-flex flex-wrap gap-3 align-items-end mb-3 recipe-fields">
         <div>
             <label class="form-label small mb-1">配方</label>
             <select class="form-select" @bind="_selectedNo" @bind:after="LoadRecipe">
